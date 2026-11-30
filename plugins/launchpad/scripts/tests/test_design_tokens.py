@@ -1,0 +1,709 @@
+"""Behavior of plugin-design-tokens.py: the token reader and the contrast check."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+SCRIPT = Path(__file__).resolve().parents[1] / "plugin-design-tokens.py"
+FIXTURES = Path(__file__).resolve().parent / "fixtures" / "design_system"
+CONTRACT = (
+    Path(__file__).resolve().parents[2]
+    / "skills"
+    / "lp-frontend-design"
+    / "references"
+    / "design-system-contract.md"
+)
+
+ROLE_KEYS = (
+    "primary",
+    "secondary",
+    "accent",
+    "background",
+    "surface",
+    "text-primary",
+    "text-secondary",
+    "success",
+    "warning",
+    "error",
+    "info",
+)
+
+PATH_LINE = "plugin-design-tokens: path refused (a regular file inside the repository, named with letters, digits and _ @ . / - only)"
+SIZE_LINE = "plugin-design-tokens: file too large (over 1,000,000 bytes)"
+ENCODING_LINE = "plugin-design-tokens: file is not UTF-8"
+PARSE_LINE = "plugin-design-tokens: file could not be parsed"
+FORMAT_LINE = "plugin-design-tokens: no content in a supported format"
+
+LIMIT_SECONDS = 10
+HOSTILE_SIZE = 1_000_000
+
+
+def _run(*args: str, root: Path, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(SCRIPT), *args],
+        capture_output=True,
+        text=True,
+        timeout=LIMIT_SECONDS,
+        cwd=root,
+        env=env,
+        check=False,
+    )
+
+
+def _read(root: Path, rel: str) -> dict:
+    result = _run("read", "--repo-root", str(root), rel, root=root)
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == ""
+    return json.loads(result.stdout)
+
+
+def _read_text(tmp_path: Path, name: str, text: str) -> dict:
+    (tmp_path / name).write_text(text, encoding="utf-8")
+    return _read(tmp_path, name)
+
+
+def _contrast(root: Path, rel: str) -> subprocess.CompletedProcess[str]:
+    return _run("contrast", "--repo-root", str(root), rel, root=root)
+
+
+def _fixture_root(tmp_path: Path) -> Path:
+    shutil.copytree(FIXTURES, tmp_path / "tokens")
+    return tmp_path
+
+
+def _token(data: dict, name: str) -> dict:
+    matches = [token for token in data["tokens"] if token["name"] == name]
+    assert len(matches) == 1, (name, matches)
+    return matches[0]
+
+
+def _load_script() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("plugin_design_tokens", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+# --- read: DTCG -------------------------------------------------------------
+
+BRAND_ROLES = {
+    "primary": ("#1a73e8", "#8ab4f8"),
+    "secondary": ("#5f6368", "#9aa0a6"),
+    "accent": ("#e37400", "#fdd663"),
+    "background": ("#ffffff", "#202124"),
+    "surface": ("#f8f9fa", "#292a2d"),
+    "text-primary": ("#202124", "#e8eaed"),
+    "text-secondary": ("#5f6368", "#9aa0a6"),
+    "success": ("#188038", "#81c995"),
+    "warning": ("#b06000", "#fdd663"),
+    "error": ("#d93025", "#f28b82"),
+    "info": ("#1967d2", "#8ab4f8"),
+}
+
+
+def test_dtcg_roles_resolve_aliases_into_raw_scales(tmp_path: Path) -> None:
+    data = _read(_fixture_root(tmp_path), "tokens/brand.tokens.json")
+
+    assert data["contract"] == 1
+    assert data["file"] == "tokens/brand.tokens.json"
+    assert data["format"] == "dtcg"
+    assert set(data["roles"]) == set(ROLE_KEYS)
+    for key, (light, dark) in BRAND_ROLES.items():
+        assert data["roles"][key]["light"] == light, key
+        assert data["roles"][key]["dark"] == dark, key
+        assert data["roles"][key]["token"] == f"role.light.{key}"
+    assert _token(data, "color.blue.600") == {
+        "name": "color.blue.600",
+        "type": "color",
+        "light": "#1a73e8",
+        "dark": None,
+    }
+    assert _token(data, "radius.md")["light"] == "8px"
+    assert _token(data, "radius.md")["type"] == "dimension"
+    assert _token(data, "font.heading")["light"] == "Fraunces, Georgia, serif"
+    assert _token(data, "font.body")["light"] == "Instrument Sans, system-ui, sans-serif"
+    assert not [token for token in data["tokens"] if token["name"].startswith("role.")]
+    assert data["skipped"] == {"count": 0, "names": []}
+    assert data["truncated"] == 0
+
+
+def test_dtcg_string_colors_and_plain_role_names(tmp_path: Path) -> None:
+    data = _read(_fixture_root(tmp_path), "tokens/strings.tokens.json")
+
+    assert set(data["roles"]) == set(ROLE_KEYS)
+    for key, (light, _dark) in BRAND_ROLES.items():
+        assert data["roles"][key] == {"light": light, "dark": None, "token": f"role.{key}"}
+    assert data["skipped"]["names"] == ["brand.wide"]
+    assert data["skipped"]["count"] == 1
+
+
+def test_dtcg_reference_cycles_long_chains_and_mixed_values_are_skipped(
+    tmp_path: Path,
+) -> None:
+    chain = {f"c{i}": {"$value": f"{{chain.c{i + 1}}}"} for i in range(17)}
+    chain["c17"] = {"$value": "#123456"}
+    tokens = {
+        "$type": "color",
+        "cycle": {"a": {"$value": "{cycle.b}"}, "b": {"$value": "{cycle.a}"}},
+        "chain": chain,
+        "mixed": {"two": {"$value": "{chain.c17} {chain.c16}"}},
+    }
+    data = _read_text(tmp_path, "refs.tokens.json", json.dumps(tokens))
+
+    skipped = set(data["skipped"]["names"])
+    assert {"cycle.a", "cycle.b", "chain.c0", "mixed.two"} <= skipped
+    assert "chain.c1" not in skipped
+    assert _token(data, "chain.c1")["light"] == "#123456"
+
+
+# --- read: CSS --------------------------------------------------------------
+
+
+def test_theme_shaped_css_matches_roles_by_name(tmp_path: Path) -> None:
+    data = _read(_fixture_root(tmp_path), "tokens/theme.css")
+
+    assert data["format"] == "css"
+    assert data["roles"] == {
+        "primary": {"light": "#171717", "dark": "#e5e5e5", "token": "--primary"},
+        "background": {"light": "#ffffff", "dark": "#0a0a0a", "token": "--background"},
+    }
+    names = {token["name"] for token in data["tokens"]}
+    assert {
+        "--color-primary",
+        "--color-background",
+        "--foreground",
+        "--muted",
+        "--destructive",
+        "--primary-foreground",
+        "--brand-500",
+    } <= names
+    assert "--primary" not in names
+    assert _token(data, "--color-primary")["light"] == "#171717"
+    assert _token(data, "--foreground")["dark"] == "#fafafa"
+    assert _token(data, "--radius-md") == {
+        "name": "--radius-md",
+        "type": "dimension",
+        "light": "8px",
+        "dark": None,
+    }
+    assert _token(data, "--font-sans")["light"] == "Geist, system-ui, sans-serif"
+    assert _token(data, "--font-sans")["type"] == "fontFamily"
+
+
+@pytest.mark.parametrize(
+    "selector",
+    [
+        ":root.dark",
+        ':root[data-theme="dark"]',
+        "html[data-theme=dark]",
+        '.dark, [data-theme="dark"]',
+    ],
+)
+def test_dark_rule_forms(tmp_path: Path, selector: str) -> None:
+    css = f":root {{ --primary: #111111; }}\n{selector} {{ --primary: #222222; }}\n"
+    data = _read_text(tmp_path, "dark.css", css)
+
+    assert data["roles"]["primary"] == {"light": "#111111", "dark": "#222222", "token": "--primary"}
+
+
+def test_dark_media_query_form(tmp_path: Path) -> None:
+    css = (
+        ":root { --primary: #111111; }\n"
+        "@media (prefers-color-scheme: dark) {\n"
+        '  :root:not([data-theme="light"]) { --primary: #222222; }\n'
+        "}\n"
+    )
+    data = _read_text(tmp_path, "media.css", css)
+
+    assert data["roles"]["primary"]["dark"] == "#222222"
+
+
+@pytest.mark.parametrize("selector", [".sidebar-dark", '[data-theme="dark-blue"]'])
+def test_rules_that_are_not_dark(tmp_path: Path, selector: str) -> None:
+    css = f":root {{ --primary: #111111; }}\n{selector} {{ --primary: #222222; }}\n"
+    data = _read_text(tmp_path, "notdark.css", css)
+
+    assert data["roles"]["primary"] == {"light": "#111111", "dark": None, "token": "--primary"}
+    assert _token(data, "--primary")["light"] == "#222222"
+
+
+def test_roles_come_only_from_root_theme_and_dark_rules(tmp_path: Path) -> None:
+    css = ".btn { --primary: #ff0000; }\n:root { --primary: #0000ff; }\n"
+    data = _read_text(tmp_path, "btn.css", css)
+
+    assert data["roles"]["primary"]["light"] == "#0000ff"
+    assert _token(data, "--primary")["light"] == "#ff0000"
+
+
+COLOR_FORMS = {
+    "--a": ("#abc", "#aabbcc"),
+    "--b": ("#AABBCC", "#aabbcc"),
+    "--c": ("rgb(255 0 0)", "#ff0000"),
+    "--d": ("rgb(255, 128, 0)", "#ff8000"),
+    "--e": ("rgb(100% 50% 0%)", "#ff8000"),
+    "--f": ("rgba(0, 0, 255, 1)", "#0000ff"),
+    "--g": ("rgb(0 0 255 / 100%)", "#0000ff"),
+    "--h": ("hsl(0 100% 50%)", "#ff0000"),
+    "--i": ("hsl(120deg, 100%, 25%)", "#008000"),
+    "--j": ("oklch(1 0 0)", "#ffffff"),
+    "--k": ("oklch(0 0 0)", "#000000"),
+    "--l": ("oklch(0.62796 0.25768 29.2339)", "#ff0000"),
+    "--m": ("oklch(62.796% 0.25768 29.2339deg)", "#ff0000"),
+    "--n": ("oklch(0.9 0.4 145)", "#00ff00"),
+}
+
+SKIPPED_FORMS = {
+    "--s1": "rgb(1e999 0 0)",
+    "--s2": "rgb(0 0 255 / 0.5)",
+    "--s3": "#ffffff80",
+    "--s4": "#12345",
+    "--s5": "red",
+    "--s6": "oklch(0.7 none 30)",
+    "--s7": "color(display-p3 1 0 0)",
+}
+
+
+def test_color_forms_convert_to_hex(tmp_path: Path) -> None:
+    lines = [f"  {name}: {value};" for name, (value, _hex) in COLOR_FORMS.items()]
+    lines += [f"  {name}: {value};" for name, value in SKIPPED_FORMS.items()]
+    data = _read_text(tmp_path, "forms.css", ":root {\n" + "\n".join(lines) + "\n}\n")
+
+    for name, (_value, expected) in COLOR_FORMS.items():
+        assert _token(data, name)["light"] == expected, name
+    assert set(data["skipped"]["names"]) == set(SKIPPED_FORMS)
+
+
+def test_out_of_gamut_oklch_clamps_each_linear_channel() -> None:
+    module = _load_script()
+
+    assert module.parse_color("oklch(0.9 0.4 145)") == "#00ff00"
+    assert module.parse_color("oklch(0.5 0.4 300)") == "#9300ff"
+
+
+def test_foreground_like_names_and_truncation(tmp_path: Path) -> None:
+    body = "\n".join(f"  --t{i}: #000000;" for i in range(5000))
+    data = _read_text(tmp_path, "many.css", ":root {\n" + body + "\n}\n")
+
+    assert len(data["tokens"]) == 500
+    assert data["truncated"] == 4500
+    assert data["tokens"][0]["name"] == "--t0"
+
+
+def test_imports_and_urls_are_never_opened(tmp_path: Path) -> None:
+    css = (
+        '@import "missing.css";\n'
+        '@import url("also-missing.css");\n'
+        ':root { --primary: #111111; --hero: url("missing.png"); }\n'
+    )
+    (tmp_path / "imports.css").write_text(css, encoding="utf-8")
+    root = os.path.realpath(tmp_path)
+    runner = (
+        "import json, os, runpy, sys\n"
+        "opened = []\n"
+        "def hook(event, args):\n"
+        "    if event == 'open' and isinstance(args[0], str):\n"
+        "        opened.append(os.path.realpath(args[0]))\n"
+        "sys.addaudithook(hook)\n"
+        f"sys.argv = [{str(SCRIPT)!r}, 'read', '--repo-root', {root!r}, 'imports.css']\n"
+        "code = 0\n"
+        "try:\n"
+        f"    runpy.run_path({str(SCRIPT)!r}, run_name='__main__')\n"
+        "except SystemExit as exc:\n"
+        "    code = exc.code or 0\n"
+        f"inside = [p for p in opened if p.startswith({root!r} + os.sep)]\n"
+        "sys.stderr.write(json.dumps({'code': code, 'opened': inside}))\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", runner],
+        capture_output=True,
+        text=True,
+        timeout=LIMIT_SECONDS,
+        check=False,
+    )
+    report = json.loads(result.stderr)
+
+    assert report["code"] == 0
+    assert report["opened"] == [os.path.join(root, "imports.css")]
+    assert json.loads(result.stdout)["roles"]["primary"]["light"] == "#111111"
+
+
+# --- read: failures ---------------------------------------------------------
+
+
+def _expect_failure(result: subprocess.CompletedProcess[str], line: str) -> None:
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert result.stderr == line + "\n"
+
+
+@pytest.mark.parametrize(
+    "rel",
+    [
+        "-x",
+        "--help",
+        "tokens/../theme.css",
+        "theme.css\n",
+        "my theme.css",
+        "",
+        "a" * 201,
+    ],
+)
+def test_path_rule_refuses_unusual_names(tmp_path: Path, rel: str) -> None:
+    (tmp_path / "theme.css").write_text(":root { --primary: #111111; }", encoding="utf-8")
+
+    _expect_failure(_run("read", "--repo-root", str(tmp_path), rel, root=tmp_path), PATH_LINE)
+
+
+def test_path_rule_refuses_files_outside_the_root(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    (tmp_path / "outside.css").write_text(":root { --primary: #111111; }", encoding="utf-8")
+    (root / "link.css").symlink_to(tmp_path / "outside.css")
+    (root / "dir.css").mkdir()
+
+    for rel in ("link.css", "dir.css", "missing.css", str(tmp_path / "outside.css")):
+        _expect_failure(_run("read", "--repo-root", str(root), rel, root=root), PATH_LINE)
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no FIFOs on this platform")
+def test_path_rule_refuses_a_fifo(tmp_path: Path) -> None:
+    os.mkfifo(tmp_path / "pipe.css")
+
+    _expect_failure(_run("read", "--repo-root", str(tmp_path), "pipe.css", root=tmp_path), PATH_LINE)
+
+
+def test_failure_lines_by_cause(tmp_path: Path) -> None:
+    (tmp_path / "notes.txt").write_text("--primary: #111111;", encoding="utf-8")
+    (tmp_path / "bad.tokens.json").write_text('{"role": {"primary": ', encoding="utf-8")
+    (tmp_path / "latin1.css").write_bytes(b":root { --primary: #111111; } /* caf\xe9 */")
+    (tmp_path / "big.css").write_text("a" * (HOSTILE_SIZE + 1), encoding="utf-8")
+    (tmp_path / "list.tokens.json").write_text('["#111111"]', encoding="utf-8")
+
+    def run(rel: str) -> subprocess.CompletedProcess[str]:
+        return _run("read", "--repo-root", str(tmp_path), rel, root=tmp_path)
+
+    _expect_failure(run("notes.txt"), FORMAT_LINE)
+    _expect_failure(run("bad.tokens.json"), PARSE_LINE)
+    _expect_failure(run("latin1.css"), ENCODING_LINE)
+    _expect_failure(run("big.css"), SIZE_LINE)
+    _expect_failure(run("list.tokens.json"), FORMAT_LINE)
+
+
+def test_a_leading_byte_order_mark_is_ignored(tmp_path: Path) -> None:
+    (tmp_path / "bom.css").write_bytes(b"\xef\xbb\xbf:root { --primary: #111111; }")
+
+    assert _read(tmp_path, "bom.css")["roles"]["primary"]["light"] == "#111111"
+
+
+def test_a_file_with_nothing_readable_still_reports_what_it_skipped(tmp_path: Path) -> None:
+    data = _read_text(tmp_path, "empty.css", ":root { --shadow: 0 1px 2px red; }\n")
+
+    assert data["roles"] == {}
+    assert data["tokens"] == []
+    assert data["skipped"] == {"count": 1, "names": ["--shadow"]}
+
+
+def test_argument_errors_end_with_a_fixed_line(tmp_path: Path) -> None:
+    _expect_failure(_run(root=tmp_path), PATH_LINE)
+    _expect_failure(_run("write", "x.css", root=tmp_path), PATH_LINE)
+    _expect_failure(_run("read", "a.css", "b.css", root=tmp_path), PATH_LINE)
+
+
+def test_repo_root_defaults_to_the_environment(tmp_path: Path) -> None:
+    (tmp_path / "theme.css").write_text(":root { --primary: #111111; }", encoding="utf-8")
+    env = {**os.environ, "LP_REPO_ROOT": str(tmp_path)}
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT), "read", "theme.css"],
+        capture_output=True,
+        text=True,
+        timeout=LIMIT_SECONDS,
+        cwd=Path(SCRIPT).parent,
+        env=env,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["file"] == "theme.css"
+
+
+# --- read: untrusted text ---------------------------------------------------
+
+
+def test_names_and_values_with_unsafe_characters_never_reach_the_output(
+    tmp_path: Path,
+) -> None:
+    dtcg = {
+        "$type": "color",
+        "ok": {"$value": "#111111"},
+        "bad`tick": {"$value": "#222222"},
+        "bad<tag": {"$value": "#333333"},
+        "bad{brace": {"$value": "#444444"},
+        "bad\nline": {"$value": "#555555"},
+        "value": {
+            "tick": {"$value": "#666666`"},
+            "tag": {"$value": "<b>#777777</b>"},
+            "brace": {"$value": "{#888888"},
+        },
+    }
+    data = _read_text(tmp_path, "unsafe.tokens.json", json.dumps(dtcg))
+    out = json.dumps(data)
+
+    assert _token(data, "ok")["light"] == "#111111"
+    for marker in ("`", "<", "bad", "\\n", "222222", "777777"):
+        assert marker not in out, marker
+    assert data["skipped"]["count"] == 7
+    assert sorted(data["skipped"]["names"]) == ["value.brace", "value.tag", "value.tick"]
+
+    css = ":root {\n  --ok: #111111;\n  --x: <b>;\n  --y: `#222222`;\n  --font-body: Inter<script>;\n}\n"
+    data = _read_text(tmp_path, "unsafe.css", css)
+    out = json.dumps(data)
+    assert "<" not in out and "`" not in out
+    assert sorted(data["skipped"]["names"]) == ["--font-body", "--x", "--y"]
+
+
+# --- read: hostile inputs ---------------------------------------------------
+
+
+def _pad(text: str, filler: str = " ") -> str:
+    assert len(text) <= HOSTILE_SIZE
+    return text + filler * (HOSTILE_SIZE - len(text))
+
+
+HOSTILE_INPUTS = {
+    "comments.css": ("/*" * (HOSTILE_SIZE // 2)),
+    "string.css": _pad(':root { --a: "', "a"),
+    "plain.css": "a" * HOSTILE_SIZE,
+    "braces.css": "{" * HOSTILE_SIZE,
+    "decls.css": _pad(":root {", "--a:")[:HOSTILE_SIZE],
+    "nested.tokens.json": _pad("[" * 5000 + "]" * 5000),
+}
+
+
+@pytest.mark.parametrize("name", sorted(HOSTILE_INPUTS))
+def test_hostile_inputs_end_inside_the_limit(tmp_path: Path, name: str) -> None:
+    (tmp_path / name).write_text(HOSTILE_INPUTS[name], encoding="utf-8")
+    assert (tmp_path / name).stat().st_size == HOSTILE_SIZE
+
+    result = _run("read", "--repo-root", str(tmp_path), name, root=tmp_path)
+
+    assert result.returncode in (0, 2)
+    assert name not in result.stderr
+
+
+def test_long_var_chain_ends_inside_the_limit(tmp_path: Path) -> None:
+    steps = 10_000
+    body = "".join(f"--v{i}: var(--v{i + 1});\n" for i in range(steps)) + f"--v{steps}: #000000;\n"
+    text = _pad(":root {\n" + body + "}\n/* ") + ""
+    text = text[: HOSTILE_SIZE - 2] + "*/"
+    (tmp_path / "chain.css").write_text(text, encoding="utf-8")
+    assert (tmp_path / "chain.css").stat().st_size == HOSTILE_SIZE
+
+    data = _read(tmp_path, "chain.css")
+
+    assert data["truncated"] + len(data["tokens"]) + data["skipped"]["count"] == steps + 1
+    assert _token(data, f"--v{steps - 16}")["light"] == "#000000"
+    assert f"--v{steps - 17}" in data["skipped"]["names"] or data["skipped"]["count"] > 20
+
+
+# --- constants match the contract ------------------------------------------
+
+
+def _contract_section(heading: str) -> str:
+    text = CONTRACT.read_text(encoding="utf-8")
+    start = text.find(f"\n## {heading}\n")
+    assert start != -1, heading
+    end = text.find("\n## ", start + 1)
+    return text[start : end if end != -1 else len(text)]
+
+
+def test_role_keys_and_pairs_match_the_contract() -> None:
+    module = _load_script()
+    roles_line = next(
+        line for line in _contract_section("Roles").splitlines() if line.startswith("Eleven keys:")
+    )
+    pairs = [
+        (match[0], match[1], float(match[2]))
+        for match in re.findall(
+            r"^\| `([a-z-]+)` +\| `([a-z-]+)` +\| ([0-9.]+) +\|$",
+            _contract_section("Contrast pairs"),
+            re.MULTILINE,
+        )
+    ]
+
+    assert tuple(re.findall(r"`([a-z-]+)`", roles_line)) == module.ROLE_KEYS == ROLE_KEYS
+    assert tuple(pairs) == module.CONTRAST_PAIRS
+    assert module.CONTRACT_VERSION == 1
+
+
+# --- contrast ---------------------------------------------------------------
+
+CORE = ["Primary", "Secondary", "Accent", "Background", "Surface", "Text (primary)", "Text (secondary)"]
+SEMANTIC = ["Success", "Warning", "Error", "Info"]
+FILLED = {
+    "Primary": ("#1a73e8", "#8ab4f8"),
+    "Secondary": ("#5f6368", "#9aa0a6"),
+    "Accent": ("#e37400", "#fdd663"),
+    "Background": ("#ffffff", "#202124"),
+    "Surface": ("#f8f9fa", "#292a2d"),
+    "Text (primary)": ("#202124", "#e8eaed"),
+    "Text (secondary)": ("#5f6368", "#9aa0a6"),
+    "Success": ("#188038", "#81c995"),
+    "Warning": ("#b06000", "#fdd663"),
+    "Error": ("#d93025", "#f28b82"),
+    "Info": ("#1967d2", "#8ab4f8"),
+}
+
+
+def _design_system(values: dict[str, tuple[str, str]], dark: bool = False, extra: str = "") -> str:
+    def table(labels: list[str]) -> str:
+        if dark:
+            rows = ["| Role | Value | Dark | Usage |", "| --- | --- | --- | --- |"]
+            rows += [f"| {label} | {values[label][0]} | {values[label][1]} | note |" for label in labels]
+        else:
+            rows = ["| Role | Value | Usage |", "| --- | --- | --- |"]
+            rows += [f"| {label} | {values[label][0]} | note |" for label in labels]
+        return "\n".join(rows)
+
+    return (
+        "# Design System\n\n## Color Palette\n\n### Core Colors\n\n"
+        + table(CORE)
+        + "\n\n### Semantic Colors\n\n"
+        + table(SEMANTIC)
+        + "\n\n"
+        + extra
+        + "## Typography\n\n- **Heading font**: Fraunces\n"
+    )
+
+
+def _rows(output: str) -> list[list[str]]:
+    rows = []
+    for line in output.splitlines():
+        if line.startswith("| ") and not line.startswith(("| Pair ", "| --- ")):
+            rows.append([cell.strip() for cell in line.strip("|").split("|")])
+    return rows
+
+
+def _contrast_text(tmp_path: Path, text: str) -> subprocess.CompletedProcess[str]:
+    (tmp_path / "DESIGN_SYSTEM.md").write_text(text, encoding="utf-8")
+    return _contrast(tmp_path, "DESIGN_SYSTEM.md")
+
+
+@pytest.mark.parametrize(
+    ("foreground", "ratio", "status"),
+    [
+        ("#000000", "21.00", "pass"),
+        ("#777777", "4.48", "fail"),
+        ("#767676", "4.54", "pass"),
+        ("#158a00", "4.50", "fail"),
+    ],
+)
+def test_contrast_ratio_and_status(tmp_path: Path, foreground: str, ratio: str, status: str) -> None:
+    values = {label: ("TBD", "") for label in CORE + SEMANTIC}
+    values["Background"] = ("#ffffff", "")
+    values["Text (primary)"] = (foreground, "")
+    result = _contrast_text(tmp_path, _design_system(values))
+
+    assert result.returncode == 0, result.stderr
+    assert _rows(result.stdout) == [
+        ["text-primary on background", "light", foreground, "#ffffff", ratio, "4.5", status]
+    ]
+
+
+def test_contrast_output_is_the_finished_section(tmp_path: Path) -> None:
+    values = {label: ("TBD", "") for label in CORE + SEMANTIC}
+    values["Background"] = ("#ffffff", "")
+    values["Text (primary)"] = ("#1f2937", "")
+    values["Info"] = ("#1967d2", "")
+    result = _contrast_text(tmp_path, _design_system(values))
+
+    assert result.stdout == (
+        "### Contrast\n"
+        "\n"
+        "| Pair | Theme | Foreground | Background | Ratio | Required | Status |\n"
+        "| --- | --- | --- | --- | --- | --- | --- |\n"
+        "| text-primary on background | light | #1f2937 | #ffffff | 14.68 | 4.5 | pass |\n"
+        "| info on background | light | #1967d2 | #ffffff | 5.37 | 3 | pass |\n"
+        "\n"
+        "Not computed: primary (placeholder), surface (placeholder), "
+        "text-secondary (placeholder), success (placeholder), warning (placeholder), "
+        "error (placeholder).\n"
+        "\n"
+        "The 3:1 rows cover large text and non-text use only. "
+        "Text placed on a role's fill is not checked.\n"
+    )
+
+
+def test_contrast_on_the_template_tables(tmp_path: Path) -> None:
+    light = _contrast_text(tmp_path, _design_system(FILLED))
+    full = _contrast_text(tmp_path, _design_system(FILLED, dark=True))
+    partial_values = dict(FILLED)
+    partial_values["Surface"] = (FILLED["Surface"][0], "")
+    partial_values["Info"] = (FILLED["Info"][0], " ")
+    partial = _contrast_text(tmp_path, _design_system(partial_values, dark=True))
+
+    assert len(_rows(light.stdout)) == 9
+    assert "Not computed" not in light.stdout
+    assert len(_rows(full.stdout)) == 18
+    assert {row[1] for row in _rows(full.stdout)} == {"light", "dark"}
+    assert "Not computed" not in full.stdout
+    assert len(_rows(partial.stdout)) == 15
+    assert "Not computed: surface (dark: no dark value), info (dark: no dark value).\n" in partial.stdout
+
+
+def test_contrast_ignores_an_existing_section_and_reads_prose_cells(tmp_path: Path) -> None:
+    values = dict(FILLED)
+    values["Primary"] = ("Deep blue #1a73e8, our main brand color", "")
+    old = (
+        "### Contrast\n\n| Pair | Theme | Foreground | Background | Ratio | Required | Status |\n"
+        "| --- | --- | --- | --- | --- | --- | --- |\n"
+        "| text-primary on background | light | #000000 | #000000 | 1.00 | 4.5 | fail |\n\n"
+    )
+    with_old = _contrast_text(tmp_path, _design_system(values, extra=old))
+    without = _contrast_text(tmp_path, _design_system(values))
+
+    assert with_old.stdout == without.stdout
+    assert ["primary on background", "light", "#1a73e8", "#ffffff", "4.51", "3", "pass"] in _rows(
+        without.stdout
+    )
+
+
+def test_contrast_reasons_for_rows_not_computed(tmp_path: Path) -> None:
+    values = dict(FILLED)
+    values["Warning"] = ("TBD", "")
+    values["Error"] = ("[hex]", "")
+    values["Success"] = ("a calm green", "")
+    result = _contrast_text(tmp_path, _design_system(values))
+
+    assert (
+        "Not computed: success (unreadable), warning (placeholder), error (placeholder).\n"
+        in result.stdout
+    )
+    assert "calm" not in result.stdout
+
+
+def test_contrast_with_no_color_table(tmp_path: Path) -> None:
+    _expect_failure(_contrast_text(tmp_path, "# Design System\n\nNothing here.\n"), FORMAT_LINE)
+
+
+def test_contrast_hostile_tables_end_inside_the_limit(tmp_path: Path) -> None:
+    (tmp_path / "pipes.md").write_text("|" * HOSTILE_SIZE, encoding="utf-8")
+    pipes = _contrast(tmp_path, "pipes.md")
+    values = dict(FILLED)
+    values["Primary"] = ("x" * 900_000, "")
+    big = _contrast_text(tmp_path, _design_system(values))
+
+    assert pipes.returncode == 2
+    assert big.returncode == 0
+    assert "primary (unreadable)" in big.stdout

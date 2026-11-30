@@ -1,0 +1,62 @@
+{
+  "color": {
+    "$type": "color",
+    "blue": {
+      "300": { "$value": "#8ab4f8" },
+      "600": { "$value": { "colorSpace": "srgb", "components": [0.1, 0.45, 0.91] } },
+      "700": {
+        "$value": { "colorSpace": "srgb", "components": [0.098, 0.404, 0.824], "hex": "#1967d2" }
+      }
+    },
+    "grey": {
+      "0": { "$value": { "colorSpace": "oklch", "components": [1, 0, 0] } },
+      "50": { "$value": "#f8f9fa" },
+      "200": { "$value": "#e8eaed" },
+      "500": { "$value": "#9aa0a6" },
+      "700": { "$value": "#5f6368" },
+      "800": { "$value": "#292a2d" },
+      "900": { "$value": "#202124" }
+    },
+    "orange": { "600": { "$value": "#e37400" }, "800": { "$value": "#b06000" } },
+    "yellow": { "300": { "$value": "#fdd663" } },
+    "green": { "300": { "$value": "#81c995" }, "700": { "$value": "#188038" } },
+    "red": { "300": { "$value": "#f28b82" }, "600": { "$value": "#d93025" } }
+  },
+  "radius": {
+    "md": { "$type": "dimension", "$value": { "value": 8, "unit": "px" } }
+  },
+  "font": {
+    "$type": "fontFamily",
+    "heading": { "$value": ["Fraunces", "Georgia", "serif"] },
+    "body": { "$value": "Instrument Sans, system-ui, sans-serif" }
+  },
+  "role": {
+    "$type": "color",
+    "light": {
+      "primary": { "$value": "{color.blue.600}" },
+      "secondary": { "$value": "{color.grey.700}" },
+      "accent": { "$value": "{color.orange.600}" },
+      "background": { "$value": "{color.grey.0}" },
+      "surface": { "$value": "{color.grey.50}" },
+      "text-primary": { "$value": "{color.grey.900}" },
+      "text-secondary": { "$value": "{color.grey.700}" },
+      "success": { "$value": "{color.green.700}" },
+      "warning": { "$value": "{color.orange.800}" },
+      "error": { "$value": "{color.red.600}" },
+      "info": { "$value": "{color.blue.700}" }
+    },
+    "dark": {
+      "primary": { "$value": "{color.blue.300}" },
+      "secondary": { "$value": "{color.grey.500}" },
+      "accent": { "$value": "{color.yellow.300}" },
+      "background": { "$value": "{color.grey.900}" },
+      "surface": { "$value": "{color.grey.800}" },
+      "text-primary": { "$value": "{color.grey.200}" },
+      "text-secondary": { "$value": "{color.grey.500}" },
+      "success": { "$value": "{color.green.300}" },
+      "warning": { "$value": "{color.yellow.300}" },
+      "error": { "$value": "{color.red.300}" },
+      "info": { "$value": "{color.blue.300}" }
+    }
+  }
+}
