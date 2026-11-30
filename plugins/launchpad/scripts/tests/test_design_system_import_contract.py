@@ -226,3 +226,43 @@ def test_every_script_call_names_the_plugin_path() -> None:
             assert text[start : match.end()] == _SCRIPT_CALL, (path.name, match.start())
     assert _SCRIPT_CALL in _text(_DEFINE_DESIGN)
     assert _SCRIPT_CALL in _text(_UPDATE_SPEC)
+
+
+_UI_AUDITOR = _PLUGIN_ROOT / "agents" / "design" / "lp-design-ui-auditor.md"
+_ALIGNMENT_CHECKER = _PLUGIN_ROOT / "agents" / "design" / "lp-design-alignment-checker.md"
+_POLISH = _PLUGIN_ROOT / "commands" / "lp-design-polish.md"
+_PLAN = _PLUGIN_ROOT / "commands" / "lp-plan.md"
+
+
+def _token_rule() -> str:
+    body = _section(_text(_CONTRACT), "## Token rule")
+    rule = [line for line in body.splitlines() if line.startswith("When the header")]
+    assert len(rule) == 1
+    return rule[0]
+
+
+def test_token_rule_is_identical_in_every_check() -> None:
+    rule = _token_rule()
+
+    assert rule.startswith("When the header of DESIGN_SYSTEM.md has `**Tokens**:`")
+    for path in (_UI_AUDITOR, _ALIGNMENT_CHECKER, _POLISH):
+        assert rule in _text(path).splitlines(), path.name
+
+
+def test_alignment_checker_uses_recorded_ratios_only() -> None:
+    assert "Never compute a ratio yourself." in _text(_ALIGNMENT_CHECKER)
+
+
+def test_auditors_keep_their_read_only_tools() -> None:
+    for path in (_UI_AUDITOR, _ALIGNMENT_CHECKER):
+        assert "\ntools: Read, Grep, Glob\n" in _text(path), path.name
+
+
+def test_first_draft_loads_imported_stylesheets_before_building() -> None:
+    step = _between(_text(_PLAN), "### Step 2a:", "### Step 2b:")
+    build = step.find("**Build:**")
+    load_rule = step.find("**Load rule (every run of Step 2a).**")
+    question = step.find('"Add these imports to <stylesheet>? Each file is loaded whole, as it is."')
+    build_ui = step.find("Build UI components")
+
+    assert -1 < build < load_rule < question < build_ui
