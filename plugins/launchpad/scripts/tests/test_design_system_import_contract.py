@@ -220,7 +220,7 @@ def test_every_script_call_names_the_plugin_path() -> None:
     for path in sorted(_PLUGIN_ROOT.rglob("*.md")):
         text = _text(path)
         for match in re.finditer(r"\S*plugin-design-tokens\.py (?:read|contrast)\b", text):
-            call = text[match.start() - len("python3 ") : match.end()]
+            call = text[max(match.start() - len("python3 "), 0) : match.end()]
             assert call.startswith(f"{_SCRIPT_CALL} "), (path.name, call)
             callers.add(path)
     assert callers == set(_FILES_THAT_CALL_THE_SCRIPT)

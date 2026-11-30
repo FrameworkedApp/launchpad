@@ -203,26 +203,22 @@ def test_theme_shaped_css_matches_roles_by_name(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("selector", "is_dark"),
+    ("selector", "light", "dark"),
     [
-        (":root.dark", True),
-        (':root[data-theme="dark"]', True),
-        ("html[data-theme=dark]", True),
-        ('.dark, [data-theme="dark"]', True),
-        (".sidebar-dark", False),
-        ('[data-theme="dark-blue"]', False),
-        (":root:not(.dark)", False),
+        (":root.dark", "#111111", "#222222"),
+        (':root[data-theme="dark"]', "#111111", "#222222"),
+        ("html[data-theme=dark]", "#111111", "#222222"),
+        ('.dark, [data-theme="dark"]', "#111111", "#222222"),
+        (".sidebar-dark", "#111111", None),
+        ('[data-theme="dark-blue"]', "#111111", None),
+        (":root:not(.dark)", "#222222", None),
     ],
 )
-def test_dark_rule_forms(tmp_path: Path, selector: str, is_dark: bool) -> None:
+def test_dark_rule_forms(tmp_path: Path, selector: str, light: str, dark: str | None) -> None:
     css = f":root {{ --primary: #111111; }}\n{selector} {{ --primary: #222222; }}\n"
     data = _read_text(tmp_path, "dark.css", css)
 
-    dark = "#222222" if is_dark else None
-    light = "#111111" if is_dark or selector.startswith(":root") is False else "#222222"
     assert data["roles"]["primary"] == {"light": light, "dark": dark, "token": "--primary"}
-    if not is_dark and not selector.startswith(":root"):
-        assert _token(data, "--primary")["light"] == "#222222"
 
 
 def test_dark_media_query_form(tmp_path: Path) -> None:
@@ -240,7 +236,7 @@ def test_dark_media_query_form(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("at_rule", "dark", "light"),
     [
-        ("@media screen and (prefers-color-scheme: dark)", "#222222", "#111111"),
+        ("@media screen and (prefers-color-scheme: dark)", None, "#222222"),
         ("@media not all and (prefers-color-scheme: dark)", None, "#222222"),
         ("@media (prefers-color-scheme: light)", None, "#222222"),
         ("@layer base", None, "#222222"),
@@ -329,6 +325,7 @@ COLOR_FORMS = {
     "--r": ("oklch(1 0% 0)", "#ffffff"),
     "--u": ("oklch(1 0 0 / 1)", "#ffffff"),
     "--v": ("oklch(1e100 0 0)", "#ffffff"),
+    "--w": ("hsl(0 150% 50%)", "#ff0000"),
 }
 
 SKIPPED_FORMS = {
@@ -344,6 +341,7 @@ SKIPPED_FORMS = {
     "--s10": "rgb(1 2 3 4)",
     "--s11": "oklch(1e200 0 0)",
     "--s12": "oklch(0.5 1e200 0)",
+    "--s13": "oklch(5.5e102 0 0)",
 }
 
 
@@ -470,6 +468,15 @@ def test_format_is_checked_before_the_file_is_opened(tmp_path: Path) -> None:
     _expect_failure(_run("contrast", "a.css", root=tmp_path), FORMAT_LINE)
 
 
+def test_links_inside_the_root_are_read_by_their_target_type(tmp_path: Path) -> None:
+    (tmp_path / "real.css").write_text(":root { --primary: #111111; }", encoding="utf-8")
+    (tmp_path / "link.css").symlink_to(tmp_path / "real.css")
+    (tmp_path / "link.tokens.json").symlink_to(tmp_path / "real.css")
+
+    assert _read(tmp_path, "link.css")["roles"]["primary"]["light"] == "#111111"
+    _expect_failure(_run("read", "link.tokens.json", root=tmp_path), FORMAT_LINE)
+
+
 def test_path_rule_refuses_files_outside_the_root(tmp_path: Path) -> None:
     root = tmp_path / "repo"
     root.mkdir()
@@ -550,6 +557,7 @@ def test_dtcg_value_forms(tmp_path: Path) -> None:
         "hugecolor": {"$value": {"colorSpace": "srgb", "components": [big, 0, 0]}},
         "hugeoklch": {"$value": {"colorSpace": "oklch", "components": [1e200, 0, 0]}},
         "mismatch": {"$type": "dimension", "$value": "#ffffff"},
+        "flagvalue": {"$value": True},
     }
     data = _read_text(tmp_path, "forms.tokens.json", json.dumps(dtcg))
 
@@ -559,8 +567,32 @@ def test_dtcg_value_forms(tmp_path: Path) -> None:
     assert _token(data, "count")["type"] == "number"
     assert _token(data, "font")["light"] == "Fraunces, serif"
     assert sorted(data["skipped"]["names"]) == sorted(
-        ["half", "flag", "range", "two", "huge", "hugecolor", "hugeoklch", "mismatch"]
+        ["half", "flag", "range", "two", "huge", "hugecolor", "hugeoklch", "mismatch", "flagvalue"]
     )
+
+
+def test_an_integer_too_long_for_python_is_one_unreadable_value(tmp_path: Path) -> None:
+    text = '{"a": {"$value": 1' + "0" * 5000 + '}, "b": {"$value": "#111111"}}'
+    data = _read_text(tmp_path, "long.tokens.json", text)
+
+    assert _token(data, "b")["light"] == "#111111"
+    assert data["skipped"] == {"count": 1, "names": ["a"]}
+
+
+def test_dtcg_role_names_and_dark_fallback(tmp_path: Path) -> None:
+    dtcg = {
+        "$type": "color",
+        "base": {"$value": "#111111"},
+        "role": {
+            "primary": {"$value": "#999999"},
+            "light": {"primary": {"$value": "{base}"}},
+            "dark": {"primary": {"$value": "{base}"}},
+        },
+    }
+    data = _read_text(tmp_path, "fallback.tokens.json", json.dumps(dtcg))
+
+    assert data["roles"]["primary"] == {"light": "#111111", "dark": "#111111", "token": "role.light.primary"}
+    assert _token(data, "role.primary")["light"] == "#999999"
 
 
 def test_dtcg_duplicate_names_keep_the_first(tmp_path: Path) -> None:
@@ -655,6 +687,21 @@ def test_hostile_inputs_end_inside_the_limit(tmp_path: Path, name: str) -> None:
     else:
         assert result.returncode == 0, result.stderr
         assert len(result.stdout) < 1000
+
+
+def test_many_references_to_one_large_value_end_inside_the_limit(tmp_path: Path) -> None:
+    css = ":root{--big: var(" + " " * 450_000 + "x);" + "".join(f"--a{i}: var(--big);" for i in range(25_000)) + "}"
+    (tmp_path / "alias.css").write_text(css, encoding="utf-8")
+    group = {f"f{i}": {"$value": "{big}"} for i in range(20_000)}
+    dtcg = {"big": {"$type": "fontFamily", "$value": ["a"] * 90_000}, "g": {"$type": "fontFamily", **group}}
+    (tmp_path / "font.tokens.json").write_text(json.dumps(dtcg, separators=(",", ":")), encoding="utf-8")
+
+    css_data = _read(tmp_path, "alias.css")
+    font_data = _read(tmp_path, "font.tokens.json")
+
+    assert css_data["skipped"]["count"] == 25_001
+    assert _token(font_data, "big")["light"] == "a, a, a, a"
+    assert len(font_data["tokens"]) == 500
 
 
 def test_long_var_chain_ends_inside_the_limit(tmp_path: Path) -> None:
@@ -859,6 +906,21 @@ def test_contrast_table_edges(tmp_path: Path) -> None:
     assert ["primary on background", "light", "#1a73e8", "#ffffff", "4.51", "3", "pass"] in rows
     assert ["info on background", "light", "#1967d2", "#ffffff", "5.37", "3", "pass"] in rows
     assert "success (unreadable), success (dark: unreadable), warning (unreadable)" in result.stdout
+
+
+def test_contrast_reads_twelve_columns_and_skips_unconvertible_cells(tmp_path: Path) -> None:
+    filler = " | ".join(f"c{i}" for i in range(11))
+    text = _design_system(FILLED).replace(
+        "| Role | Value | Usage |\n| --- | --- | --- |",
+        f"| Role | Value | {filler} | Dark |\n| --- | --- |" + " --- |" * 12,
+        1,
+    )
+    text = text.replace("| Primary | #1a73e8 | note |", "| Primary | oklch(5.5e102 0 0) | note |")
+    result = _contrast_text(tmp_path, text)
+
+    assert result.returncode == 0, result.stderr
+    assert "| dark |" not in result.stdout
+    assert "primary (unreadable)" in result.stdout
 
 
 def test_contrast_with_no_color_table(tmp_path: Path) -> None:

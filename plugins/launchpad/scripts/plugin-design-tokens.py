@@ -31,6 +31,7 @@ import re
 import stat
 import sys
 from dataclasses import dataclass, field
+from typing import Literal
 
 CONTRACT_VERSION = 1
 
@@ -141,10 +142,10 @@ def resolve_path(root_arg: str, given: str) -> tuple[str, str]:
     root = os.path.realpath(root_arg)
     if not os.path.isdir(root):
         raise Failure(PATH_LINE)
+    rel = given
     if os.path.isabs(given):
         parent = os.path.realpath(os.path.dirname(given))
-        given = os.path.relpath(os.path.join(parent, os.path.basename(given)), root)
-    rel = given
+        rel = os.path.relpath(os.path.join(parent, os.path.basename(given)), root)
     if not PATH_PATTERN.fullmatch(rel) or rel.startswith("-") or ".." in rel.split("/"):
         raise Failure(PATH_LINE)
     rel = posixpath.normpath(rel)
@@ -263,13 +264,13 @@ def oklch_to_hex(lightness: float, chroma: float, hue: float) -> str | None:
     red = 4.0767416621 * l_ - 3.3077115913 * m_ + 0.2309699292 * s_
     green = -1.2684380046 * l_ + 2.6097574011 * m_ - 0.3413193965 * s_
     blue = -0.0041960863 * l_ - 0.7034186147 * m_ + 1.7076147010 * s_
+    if not all(math.isfinite(channel) for channel in (red, green, blue)):
+        return None
     return _to_hex((_srgb_encode(red), _srgb_encode(green), _srgb_encode(blue)))
 
 
 def parse_color(text: str) -> str | None:
     """Return six-digit lowercase hex for #rgb, #rrggbb, rgb(), hsl() or oklch()."""
-    if len(text) > MAX_VALUE_CHARS:
-        return None
     value = text.strip().lower()
     if len(value) > MAX_CELL_CHARS:
         return None
@@ -357,8 +358,6 @@ def _dimension(value: object) -> str | None:
         formatted = _number(number)
         return None if formatted is None else formatted + unit
     if isinstance(value, str):
-        if len(value) > MAX_VALUE_CHARS:
-            return None
         match = DIMENSION_PATTERN.fullmatch(value.strip())
         number = _number(match.group(1)) if match else None
         if match is None or number is None:
@@ -370,12 +369,14 @@ def _dimension(value: object) -> str | None:
 def _font(value: object) -> str | None:
     if isinstance(value, str):
         families = value.split(",")
-    elif isinstance(value, list) and all(isinstance(item, str) for item in value):
-        families = list(value)
+    elif isinstance(value, list):
+        families = value[:4]
     else:
         return None
     kept = []
     for family in families[:4]:
+        if not isinstance(family, str):
+            return None
         name = family.strip()
         if len(name) >= 2 and name[0] == name[-1] and name[0] in "\"'":
             name = name[1:-1].strip()
@@ -439,18 +440,23 @@ class Collection:
     order: list[Entry] = field(default_factory=list)
     by_name: dict[str, Entry] = field(default_factory=dict)
     others_by_name: dict[str, Entry] = field(default_factory=dict)
-    unnamed_skips: int = 0
+    dropped: int = 0
 
 
 def resolve(
-    collection: Collection, pattern: re.Pattern[str], entry: Entry, mode: str
+    collection: Collection,
+    pattern: re.Pattern[str],
+    entry: Entry,
+    mode: Literal["light", "dark"],
 ) -> tuple[object, str | None] | None:
     """Follow whole-value references to a depth of 16; cycles and longer chains fail."""
     value = entry.dark if mode == "dark" else entry.light
     declared = entry.declared
     seen = {entry.name}
     for _ in range(MAX_REFERENCE_DEPTH + 1):
-        match = pattern.fullmatch(value) if isinstance(value, str) else None
+        if not isinstance(value, str) or len(value) > MAX_VALUE_CHARS:
+            return value, declared
+        match = pattern.fullmatch(value)
         if match is None:
             return value, declared
         name = match.group(1)
@@ -469,7 +475,7 @@ def resolve(
 
 def collect_dtcg(text: str) -> Collection:
     try:
-        document = json.loads(text)
+        document = json.loads(text, parse_int=float)
     except (ValueError, RecursionError) as exc:
         raise Failure(PARSE_LINE) from exc
     if not isinstance(document, dict):
@@ -485,7 +491,7 @@ def collect_dtcg(text: str) -> Collection:
         if path and "$value" in node:
             name = ".".join(path)
             if not NAME_PATTERN.fullmatch(name) or name in collection.by_name:
-                collection.unnamed_skips += 1
+                collection.dropped += 1
                 continue
             entry = Entry(name=name, declared=declared, light=node["$value"])
             collection.order.append(entry)
@@ -548,9 +554,7 @@ def _frame(prelude: str, parent: Frame) -> Frame:
             return Frame(theme=True, dark=parent.dark, root=parent.root)
         if keyword == "@media":
             query = re.sub(r"\s+", "", prelude[6:]).lower()
-            dark = parent.dark or (
-                "(prefers-color-scheme:dark)" in query and not query.startswith("not")
-            )
+            dark = parent.dark or query == "(prefers-color-scheme:dark)"
             return Frame(theme=parent.theme, dark=dark, root=parent.root)
         return parent
     selectors = _split_selectors(prelude)
@@ -568,7 +572,7 @@ def _record(collection: Collection, frame: Frame, declaration: str) -> None:
     name, colon, value = declaration.partition(":")
     name = name.strip()
     if not colon or not NAME_PATTERN.fullmatch(name):
-        collection.unnamed_skips += 1
+        collection.dropped += 1
         return
     value = value.strip()
     if value.lower().endswith("!important"):
@@ -655,7 +659,7 @@ def _role_names(key: str, format_name: str) -> tuple[list[str], list[str]]:
     return [f"--role-{key}", f"--{key}", f"--color-{key}"], []
 
 
-def _typed(entry: Entry, collection: Collection, pattern: re.Pattern[str]) -> None:
+def _type_entry(entry: Entry, collection: Collection, pattern: re.Pattern[str]) -> None:
     light = (
         resolve(collection, pattern, entry, "light")
         if entry.light is not None
@@ -669,8 +673,9 @@ def _typed(entry: Entry, collection: Collection, pattern: re.Pattern[str]) -> No
         dark_typed = typed_value(entry.name, dark[1], dark[0]) if dark else None
     except (OverflowError, ValueError):
         return
-    kind = (light_typed or dark_typed or ("", ""))[0]
-    if kind:
+    first = light_typed or dark_typed
+    if first is not None:
+        kind = first[0]
         entry.typed = (
             kind,
             light_typed[1] if light_typed else None,
@@ -690,7 +695,7 @@ def read_tokens(text: str, rel: str) -> dict:
         format_name, pattern = "css", CSS_VAR
         collection = collect_css(text)
     for entry in collection.order:
-        _typed(entry, collection, pattern)
+        _type_entry(entry, collection, pattern)
 
     roles: dict[str, dict[str, str | None]] = {}
     for key in ROLE_KEYS:
@@ -719,7 +724,7 @@ def read_tokens(text: str, rel: str) -> dict:
 
     tokens: list[dict[str, str | None]] = []
     skipped_names: list[str] = []
-    skipped = collection.unnamed_skips
+    skipped = collection.dropped
     truncated = 0
     for entry in collection.order:
         if entry.used:
@@ -818,7 +823,7 @@ def contrast_ratio(foreground: str, background: str) -> float:
     return (lighter + 0.05) / (darker + 0.05)
 
 
-def contrast_section(text: str, rel: str) -> str:
+def contrast_section(text: str) -> str:
     lines = text.split("\n")
     light: dict[str, tuple[str | None, str]] = {}
     dark: dict[str, tuple[str | None, str]] = {}
@@ -892,12 +897,13 @@ def run(argv: list[str]) -> str:
     command, root, given = parse_args(argv)
     full, rel = resolve_path(root, given)
     suffixes = (".json", ".css") if command == "read" else (".md",)
-    if not rel.lower().endswith(suffixes):
+    suffix = os.path.splitext(rel)[1].lower()
+    if suffix not in suffixes or os.path.splitext(full)[1].lower() != suffix:
         raise Failure(FORMAT_LINE)
     text = decode(read_bytes(full))
     if command == "read":
         return json.dumps(read_tokens(text, rel), indent=2) + "\n"
-    return contrast_section(text, rel)
+    return contrast_section(text)
 
 
 def main(argv: list[str] | None = None) -> int:

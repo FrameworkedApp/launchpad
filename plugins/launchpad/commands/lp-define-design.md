@@ -110,7 +110,9 @@ This step concerns DESIGN_SYSTEM.md only and follows the design system contract,
 
 **File names.** Place a file name in a command only if it fully matches `[A-Za-z0-9_@./-]{1,200}`, does not start with `-` and has no `..` segment, and always inside single quotes. Show any other name as "skipped, unusual name" and never place it in a command.
 
-1. **Already imported.** If DESIGN_SYSTEM.md has `**Source**: imported (<file>)`, print "This design system was imported (source: <file>). Say 'import again' to refresh it." and ask nothing; skip items 2 to 4. While the file says `Source: imported`, the contract's Ownership rule applies in update mode and at Step 10: a color or type value read from the source is shown read-only, and a request to change it is declined with "That value belongs to the source. Change it in the source file and import again." A value marked "Filled from" or "(not in the source)" stays editable. On "import again", run the import below on the files in `**Tokens**:`: answers LaunchPad owns stay, and a filled role that the source now carries takes the source's value. With no `**Tokens**:` line, ask for the path of a token file, as path 2 below does. Without "import again", the run continues as before, with those values read-only.
+1. **Already imported.** If DESIGN_SYSTEM.md has `**Source**: imported (<file>)`, print "This design system was imported (source: <file>). Say 'import again' to refresh it." Skip items 2 to 4, and ask no question here.
+   - While the file says `Source: imported`, the contract's Ownership rule applies in update mode and at Step 10: a color or type value read from the source is shown read-only, and a request to change it is declined with "That value belongs to the source. Change it in the source file and import again." A value marked "Filled from" or "(not in the source)" stays editable.
+   - On "import again", run the import below on the files in `**Tokens**:`: answers LaunchPad owns stay, and a filled role that the source now carries takes the source's value. With no `**Tokens**:` line, first ask for the path of a token file, as the "Bring your own" path in item 4 does.
 2. **Look**, at files only, never at which plugins are installed:
    - `docs/studio/identity.md` (a record: its presence says the project has a design system; LaunchPad reads no value from it);
    - inside a git repository, `git ls-files -co --exclude-standard -- '*.tokens.json'`;
@@ -992,7 +994,7 @@ If issues are found, present them and ask: "Would you like to adjust any of thes
 
 After quality validation, write or update the `## Design Context` section in `.harness/harness.local.md`. This provides compact project-specific design context to design agents (`lp-design-iterator`, `lp-figma-design-sync`, `lp-design-ui-auditor`, `lp-design-responsive-auditor`, `lp-design-alignment-checker`, `/lp-design-review`, `/lp-design-polish`).
 
-Extract values from the Q&A answers in Steps 4-9 (DS-0 through FG-3), and after an import from DESIGN_SYSTEM.md, and condense into:
+Extract values from the Q&A answers in Steps 4-9 (DS-0 through FG-3), or after an import from DESIGN_SYSTEM.md, and condense them into:
 
 ```markdown
 ## Design Context
