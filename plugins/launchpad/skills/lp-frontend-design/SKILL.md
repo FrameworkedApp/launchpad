@@ -44,6 +44,8 @@ Choose fonts that are beautiful, unique, and interesting. Pair a distinctive dis
 **DON'T**: Use monospace typography as lazy shorthand for "technical/developer" vibes
 **DON'T**: Put large icons with rounded corners above every heading—they rarely add value and make sites look templated
 
+A font recorded in the project's DESIGN_SYSTEM.md is the project's decision; use it as recorded.
+
 ### Color & Theme
 
 > _Consult [color reference](references/color-and-contrast.md) for OKLCH, palettes, and dark mode._

@@ -5,7 +5,7 @@ description: "Interactively define your design system, app flow, and frontend gu
 
 # Define Design
 
-You are guiding the user through defining their design system, app flow, and frontend guidelines. This command populates three docs through structured Q&A with 17 guided questions and 1 open-ended catch-all:
+You are guiding the user through defining their design system, app flow, and frontend guidelines. This command populates three docs through structured Q&A with 18 guided questions and 1 open-ended catch-all:
 
 - `docs/architecture/DESIGN_SYSTEM.md`
 - `docs/architecture/APP_FLOW.md`
@@ -77,7 +77,7 @@ I have loaded your project context:
 - Sections: [list from registry]
 - Frontend: [framework + styling if known]
 
-I'll walk you through 19 questions to define your design across three files:
+I'll walk you through 18 questions to define your design across three files:
 - Design System (9 questions): brand identity, philosophy, colors, typography, spacing, components, dark mode, icons, animation
 - App Flow (6 questions): auth, user journey, pages/routes, navigation, errors, accessibility
 - Frontend Guidelines (3 questions): component architecture, state management, responsive strategy
@@ -154,6 +154,8 @@ Pick 1 primary + 1 secondary personality dimension:
 | Sophistication | Upper-class, charming, elegant, refined    | Apple, Squarespace, Aesop     |
 | Ruggedness     | Outdoorsy, tough, bold, no-nonsense        | Patagonia, Carhartt, Basecamp |
 
+The five dimensions follow Jennifer Aaker's brand personality framework ("Dimensions of Brand Personality", 1997).
+
 **Recommended:** Generate based on V-3 (target users) from PRD. Developer tools → Competence. Consumer apps → Sincerity or Excitement. B2B SaaS → Competence or Sophistication. AEC/construction → Competence + Ruggedness.
 
 **Part B — Tone Fingerprint**
@@ -166,6 +168,8 @@ Place your brand on each spectrum (1-5 scale, or just pick a side):
 | Formality | Casual       | Formal         |
 | Attitude  | Irreverent   | Respectful     |
 | Energy    | Enthusiastic | Matter-of-fact |
+
+The four spectrums follow Nielsen Norman Group's four dimensions of tone of voice.
 
 **Recommended:** Generate based on Part A. Competence → Serious, Formal, Respectful, Matter-of-fact. Sincerity → Funny-leaning, Casual, Respectful, Enthusiastic. Excitement → Funny-leaning, Casual, Irreverent, Enthusiastic.
 
@@ -286,33 +290,33 @@ What fonts and type scale will you use?
 Specify heading font, body font, and monospace font (for code/data).
 ```
 
-| Option               | Best When                        | Example                                       |
-| -------------------- | -------------------------------- | --------------------------------------------- |
-| Inter                | Clean, versatile, great for UI   | Used by Linear, Vercel, Raycast               |
-| Geist                | Modern, designed for code + UI   | Vercel's custom font                          |
-| System fonts         | Fastest load, native feel        | `-apple-system, BlinkMacSystemFont, Segoe UI` |
-| Plus Jakarta Sans    | Friendly, geometric, modern      | Great for consumer apps                       |
-| DM Sans + DM Mono    | Paired heading + mono, geometric | Clean developer tool aesthetic                |
-| Custom / Brand fonts | Specific brand identity          | "Heading: Clash Display, Body: Satoshi"       |
+| Option               | Best When                                                    | Example                                       |
+| -------------------- | ------------------------------------------------------------ | --------------------------------------------- |
+| Inter                | Neutral and familiar, where type personality is not the goal | Used by Linear, Vercel, Raycast               |
+| Geist                | Modern, designed for code + UI                               | Vercel's custom font                          |
+| System fonts         | Fastest load, native feel                                    | `-apple-system, BlinkMacSystemFont, Segoe UI` |
+| Plus Jakarta Sans    | Friendly, geometric, modern                                  | Great for consumer apps                       |
+| DM Sans + DM Mono    | Paired heading + mono, geometric                             | Clean developer tool aesthetic                |
+| Custom / Brand fonts | Specific brand identity                                      | "Heading: Clash Display, Body: Satoshi"       |
 
 Also ask:
 
 - **Base font size**: typically 14px (data-dense), 16px (standard), or 18px (content-focused)
 - **Type scale**: how headings relate to body (e.g., 1.25 minor third, 1.333 perfect fourth)
 
-**Recommended:** Generate based on DS-1 and target users. Developer tools → Geist or Inter + JetBrains Mono. Consumer → Plus Jakarta Sans. Enterprise → Inter or system fonts.
+**Recommended:** Generate based on DS-1 and target users. Developer tools → Geist or Instrument Sans + JetBrains Mono. Consumer → Plus Jakarta Sans. Enterprise → Instrument Sans or system fonts.
 
 **Quality lens:** Typography establishes hierarchy before the user reads a single word. Apply the density principle: how many distinct type sizes are truly needed? Most premium apps use 5-7 sizes total. If there are more than 3 font weights in regular use, the hierarchy is competing with itself. Type should feel calm, not chaotic — too many sizes or weights fighting for attention is a design failure.
 
 **Brand lens:** Reference DS-0 brand personality to guide font category:
 
-| Personality    | Font Category                                          | Why                                  |
-| -------------- | ------------------------------------------------------ | ------------------------------------ |
-| Sincerity      | Humanist sans-serif (Plus Jakarta Sans, Source Sans)   | Warm, approachable, natural curves   |
-| Excitement     | Geometric sans-serif (Space Grotesk, Clash Display)    | Modern, precise, forward-looking     |
-| Competence     | Geometric or neo-grotesque (Inter, Geist, DM Sans)     | Clean, reliable, technical precision |
-| Sophistication | Serif or refined sans-serif (Playfair Display, Outfit) | Established, elegant, authoritative  |
-| Ruggedness     | Slab serif or bold sans-serif (Roboto Slab, Work Sans) | Grounded, confident, no-frills       |
+| Personality    | Font Category                                                | Why                                  |
+| -------------- | ------------------------------------------------------------ | ------------------------------------ |
+| Sincerity      | Humanist sans-serif (Plus Jakarta Sans, Source Sans)         | Warm, approachable, natural curves   |
+| Excitement     | Geometric sans-serif (Space Grotesk, Clash Display)          | Modern, precise, forward-looking     |
+| Competence     | Geometric or neo-grotesque (Geist, DM Sans, Instrument Sans) | Clean, reliable, technical precision |
+| Sophistication | Serif or refined sans-serif (Playfair Display, Outfit)       | Established, elegant, authoritative  |
+| Ruggedness     | Slab serif or bold sans-serif (Roboto Slab, Work Sans)       | Grounded, confident, no-frills       |
 
 Ask: "Does this font feel like your brand speaking? If your brand were a person using [primary personality] voice, would they write in this typeface?"
 
