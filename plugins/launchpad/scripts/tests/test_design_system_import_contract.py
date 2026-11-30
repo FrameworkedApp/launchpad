@@ -137,7 +137,7 @@ _ROLE_KEYS = (
     "error",
     "info",
 )
-_B1_NEW_FILES = (
+_NEW_DESIGN_FILES = (
     _CONTRACT,
     _PLUGIN_ROOT / "scripts" / "plugin-design-tokens.py",
     _PLUGIN_ROOT / "scripts" / "tests" / "test_design_tokens.py",
@@ -160,7 +160,7 @@ def test_frontend_skill_links_the_contract() -> None:
 
 
 def test_design_system_files_hold_no_em_dash() -> None:
-    for path in _B1_NEW_FILES:
+    for path in _NEW_DESIGN_FILES:
         assert "\u2014" not in path.read_text(encoding="utf-8"), path.name
 
 
@@ -169,10 +169,7 @@ _SCRIPT_CALL = "python3 ${CLAUDE_PLUGIN_ROOT}/scripts/plugin-design-tokens.py"
 _FILES_THAT_CALL_THE_SCRIPT = (
     _DEFINE_DESIGN,
     _UPDATE_SPEC,
-    _PLUGIN_ROOT / "agents" / "design" / "lp-design-ui-auditor.md",
-    _PLUGIN_ROOT / "agents" / "design" / "lp-design-alignment-checker.md",
     _PLUGIN_ROOT / "commands" / "lp-design-polish.md",
-    _PLUGIN_ROOT / "commands" / "lp-plan.md",
 )
 _POINTER_LINE = (
     "Already have a design system? Give me the path of its token file "
@@ -219,13 +216,14 @@ def test_update_spec_leaves_imported_values_with_the_source() -> None:
 
 
 def test_every_script_call_names_the_plugin_path() -> None:
-    for path in _FILES_THAT_CALL_THE_SCRIPT:
+    callers = set()
+    for path in sorted(_PLUGIN_ROOT.rglob("*.md")):
         text = _text(path)
-        for match in re.finditer(r"plugin-design-tokens\.py", text):
-            start = match.start() - len(_SCRIPT_CALL) + len("plugin-design-tokens.py")
-            assert text[start : match.end()] == _SCRIPT_CALL, (path.name, match.start())
-    assert _SCRIPT_CALL in _text(_DEFINE_DESIGN)
-    assert _SCRIPT_CALL in _text(_UPDATE_SPEC)
+        for match in re.finditer(r"\S*plugin-design-tokens\.py (?:read|contrast)\b", text):
+            call = text[match.start() - len("python3 ") : match.end()]
+            assert call.startswith(f"{_SCRIPT_CALL} "), (path.name, call)
+            callers.add(path)
+    assert callers == set(_FILES_THAT_CALL_THE_SCRIPT)
 
 
 _UI_AUDITOR = _PLUGIN_ROOT / "agents" / "design" / "lp-design-ui-auditor.md"
