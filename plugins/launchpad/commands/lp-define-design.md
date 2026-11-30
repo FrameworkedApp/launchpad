@@ -110,7 +110,7 @@ This step concerns DESIGN_SYSTEM.md only and follows the design system contract,
 
 **File names.** Place a file name in a command only if it fully matches `[A-Za-z0-9_@./-]{1,200}`, does not start with `-` and has no `..` segment, and always inside single quotes. Show any other name as "skipped, unusual name" and never place it in a command.
 
-1. **Already imported.** If DESIGN_SYSTEM.md has `**Source**: imported (<file>)`, print "This design system was imported (source: <file>). Say 'import again' to refresh it." Skip items 2 to 4, and ask no question here.
+1. **Already imported.** If DESIGN_SYSTEM.md has `**Source**: imported (<file>)`, print "This design system was imported (source: <file>). Say 'import again' to refresh it." Skip items 2 to 4, and ask no question here; the run continues in update mode, with those values read-only.
    - While the file says `Source: imported`, the contract's Ownership rule applies in update mode and at Step 10: a color or type value read from the source is shown read-only, and a request to change it is declined with "That value belongs to the source. Change it in the source file and import again." A value marked "Filled from" or "(not in the source)" stays editable.
    - On "import again", run the import below on the files in `**Tokens**:`: answers LaunchPad owns stay, and a filled role that the source now carries takes the source's value. With no `**Tokens**:` line, first ask for the path of a token file, as the "Bring your own" path in item 4 does.
 2. **Look**, at files only, never at which plugins are installed:

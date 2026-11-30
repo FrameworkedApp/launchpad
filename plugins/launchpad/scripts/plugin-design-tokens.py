@@ -192,13 +192,10 @@ def _finite(text: str) -> float | None:
 
 
 def _as_float(value: object) -> float | None:
-    """A JSON number as a finite float; bools and out-of-range integers are None."""
+    """A JSON number as a finite float; bools and infinities are None."""
     if isinstance(value, bool) or not isinstance(value, int | float):
         return None
-    try:
-        number = float(value)
-    except OverflowError:
-        return None
+    number = float(value)
     return number if math.isfinite(number) else None
 
 
@@ -343,7 +340,10 @@ def _dtcg_color(value: object) -> str | None:
 
 
 def _number(value: object) -> str | None:
-    number = _finite(value.strip()) if isinstance(value, str) else _as_float(value)
+    if isinstance(value, str):
+        number = _finite(value.strip()) if len(value) <= MAX_VALUE_CHARS else None
+    else:
+        number = _as_float(value)
     return None if number is None else _format_number(number)
 
 
@@ -368,13 +368,13 @@ def _dimension(value: object) -> str | None:
 
 def _font(value: object) -> str | None:
     if isinstance(value, str):
-        families = value.split(",")
+        families = value.split(",")[:4]
     elif isinstance(value, list):
         families = value[:4]
     else:
         return None
     kept = []
-    for family in families[:4]:
+    for family in families:
         if not isinstance(family, str):
             return None
         name = family.strip()

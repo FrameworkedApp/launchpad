@@ -250,6 +250,13 @@ def test_at_rules_around_root(tmp_path: Path, at_rule: str, dark: str | None, li
     assert data["roles"]["primary"] == {"light": light, "dark": dark, "token": "--primary"}
 
 
+def test_a_dark_reference_falls_back_to_the_light_value_of_its_target(tmp_path: Path) -> None:
+    css = ":root { --base: #111111; --primary: #222222; }\n.dark { --primary: var(--base); }\n"
+    data = _read_text(tmp_path, "fallback.css", css)
+
+    assert data["roles"]["primary"] == {"light": "#222222", "dark": "#111111", "token": "--primary"}
+
+
 def test_role_name_priority_and_important(tmp_path: Path) -> None:
     css = (
         ":root {\n  --color-primary: #333333;\n  --primary: #222222;\n"
@@ -325,7 +332,7 @@ COLOR_FORMS = {
     "--r": ("oklch(1 0% 0)", "#ffffff"),
     "--u": ("oklch(1 0 0 / 1)", "#ffffff"),
     "--v": ("oklch(1e100 0 0)", "#ffffff"),
-    "--w": ("hsl(0 150% 50%)", "#ff0000"),
+    "--w": ("hsl(120 150% 75%)", "#80ff80"),
 }
 
 SKIPPED_FORMS = {
@@ -558,6 +565,7 @@ def test_dtcg_value_forms(tmp_path: Path) -> None:
         "hugeoklch": {"$value": {"colorSpace": "oklch", "components": [1e200, 0, 0]}},
         "mismatch": {"$type": "dimension", "$value": "#ffffff"},
         "flagvalue": {"$value": True},
+        "mixedfont": {"$type": "fontFamily", "$value": ["Fraunces", 5]},
     }
     data = _read_text(tmp_path, "forms.tokens.json", json.dumps(dtcg))
 
@@ -567,7 +575,7 @@ def test_dtcg_value_forms(tmp_path: Path) -> None:
     assert _token(data, "count")["type"] == "number"
     assert _token(data, "font")["light"] == "Fraunces, serif"
     assert sorted(data["skipped"]["names"]) == sorted(
-        ["half", "flag", "range", "two", "huge", "hugecolor", "hugeoklch", "mismatch", "flagvalue"]
+        ["half", "flag", "range", "two", "huge", "hugecolor", "hugeoklch", "mismatch", "flagvalue", "mixedfont"]
     )
 
 
@@ -579,7 +587,7 @@ def test_an_integer_too_long_for_python_is_one_unreadable_value(tmp_path: Path) 
     assert data["skipped"] == {"count": 1, "names": ["a"]}
 
 
-def test_dtcg_role_names_and_dark_fallback(tmp_path: Path) -> None:
+def test_dtcg_role_light_is_preferred_to_role(tmp_path: Path) -> None:
     dtcg = {
         "$type": "color",
         "base": {"$value": "#111111"},
@@ -909,17 +917,20 @@ def test_contrast_table_edges(tmp_path: Path) -> None:
 
 
 def test_contrast_reads_twelve_columns_and_skips_unconvertible_cells(tmp_path: Path) -> None:
-    filler = " | ".join(f"c{i}" for i in range(11))
+    # Dark is the 13th column, so only the twelve-column limit keeps it out.
+    filler = " | ".join(f"c{i}" for i in range(10))
+    cells = " | ".join("x" for _ in range(10))
     text = _design_system(FILLED).replace(
         "| Role | Value | Usage |\n| --- | --- | --- |",
-        f"| Role | Value | {filler} | Dark |\n| --- | --- |" + " --- |" * 12,
+        f"| Role | Value | {filler} | Dark\n| --- | --- |" + " --- |" * 11,
         1,
     )
     text = text.replace("| Primary | #1a73e8 | note |", "| Primary | oklch(5.5e102 0 0) | note |")
+    text = text.replace("| Background | #ffffff | note |", f"| Background | #ffffff | {cells} | #000000")
     result = _contrast_text(tmp_path, text)
 
     assert result.returncode == 0, result.stderr
-    assert "| dark |" not in result.stdout
+    assert "dark" not in result.stdout
     assert "primary (unreadable)" in result.stdout
 
 
