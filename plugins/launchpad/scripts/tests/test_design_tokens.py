@@ -203,19 +203,26 @@ def test_theme_shaped_css_matches_roles_by_name(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "selector",
+    ("selector", "is_dark"),
     [
-        ":root.dark",
-        ':root[data-theme="dark"]',
-        "html[data-theme=dark]",
-        '.dark, [data-theme="dark"]',
+        (":root.dark", True),
+        (':root[data-theme="dark"]', True),
+        ("html[data-theme=dark]", True),
+        ('.dark, [data-theme="dark"]', True),
+        (".sidebar-dark", False),
+        ('[data-theme="dark-blue"]', False),
+        (":root:not(.dark)", False),
     ],
 )
-def test_dark_rule_forms(tmp_path: Path, selector: str) -> None:
+def test_dark_rule_forms(tmp_path: Path, selector: str, is_dark: bool) -> None:
     css = f":root {{ --primary: #111111; }}\n{selector} {{ --primary: #222222; }}\n"
     data = _read_text(tmp_path, "dark.css", css)
 
-    assert data["roles"]["primary"] == {"light": "#111111", "dark": "#222222", "token": "--primary"}
+    dark = "#222222" if is_dark else None
+    light = "#111111" if is_dark or selector.startswith(":root") is False else "#222222"
+    assert data["roles"]["primary"] == {"light": light, "dark": dark, "token": "--primary"}
+    if not is_dark and not selector.startswith(":root"):
+        assert _token(data, "--primary")["light"] == "#222222"
 
 
 def test_dark_media_query_form(tmp_path: Path) -> None:
@@ -230,13 +237,67 @@ def test_dark_media_query_form(tmp_path: Path) -> None:
     assert data["roles"]["primary"]["dark"] == "#222222"
 
 
-@pytest.mark.parametrize("selector", [".sidebar-dark", '[data-theme="dark-blue"]'])
-def test_rules_that_are_not_dark(tmp_path: Path, selector: str) -> None:
-    css = f":root {{ --primary: #111111; }}\n{selector} {{ --primary: #222222; }}\n"
-    data = _read_text(tmp_path, "notdark.css", css)
+@pytest.mark.parametrize(
+    ("at_rule", "dark", "light"),
+    [
+        ("@media screen and (prefers-color-scheme: dark)", "#222222", "#111111"),
+        ("@media not all and (prefers-color-scheme: dark)", None, "#222222"),
+        ("@media (prefers-color-scheme: light)", None, "#222222"),
+        ("@layer base", None, "#222222"),
+        ("@supports (color: oklch(0 0 0))", None, "#222222"),
+    ],
+)
+def test_at_rules_around_root(tmp_path: Path, at_rule: str, dark: str | None, light: str) -> None:
+    css = f":root {{ --primary: #111111; }}\n{at_rule} {{ :root {{ --primary: #222222; }} }}\n"
+    data = _read_text(tmp_path, "at.css", css)
 
-    assert data["roles"]["primary"] == {"light": "#111111", "dark": None, "token": "--primary"}
+    assert data["roles"]["primary"] == {"light": light, "dark": dark, "token": "--primary"}
+
+
+def test_role_name_priority_and_important(tmp_path: Path) -> None:
+    css = (
+        ":root {\n  --color-primary: #333333;\n  --primary: #222222;\n"
+        "  --role-primary: #111111 !important;\n  --color-accent: #444444;\n}\n"
+    )
+    data = _read_text(tmp_path, "priority.css", css)
+
+    assert data["roles"]["primary"]["light"] == "#111111"
+    assert data["roles"]["primary"]["token"] == "--role-primary"
+    assert data["roles"]["accent"]["token"] == "--color-accent"
     assert _token(data, "--primary")["light"] == "#222222"
+
+
+def test_a_long_prelude_makes_no_role(tmp_path: Path) -> None:
+    selector = ":root, " + ", ".join(f".c{i}" for i in range(400))
+    data = _read_text(tmp_path, "long.css", f"{selector} {{ --primary: #111111; }}\n")
+
+    assert data["roles"] == {}
+    assert _token(data, "--primary")["light"] == "#111111"
+
+
+@pytest.mark.parametrize(
+    "css",
+    [
+        ":root { --a: 1; /* open",
+        ':root { --a: "line\nbreak"; }',
+        ':root { --a: "open',
+        ":root { --a: " + "(" * 33 + ")" * 33 + "; }",
+        "a {" * 33 + "}" * 33,
+        ":root { --a: 1; }}",
+        ":root { --a: 1;",
+    ],
+)
+def test_css_that_cannot_be_parsed(tmp_path: Path, css: str) -> None:
+    (tmp_path / "bad.css").write_text(css, encoding="utf-8")
+
+    _expect_failure(_run("read", "bad.css", root=tmp_path), PARSE_LINE)
+
+
+def test_css_nesting_at_the_limit_is_read(tmp_path: Path) -> None:
+    css = "a {" * 31 + " :root { --primary: #111111; } " + "}" * 31
+    css += "\n:root { --b: calc" + "(" * 32 + "1" + ")" * 32 + "; }\n"
+
+    assert _read_text(tmp_path, "deep.css", css)["roles"]["primary"]["light"] == "#111111"
 
 
 def test_roles_come_only_from_root_theme_and_dark_rules(tmp_path: Path) -> None:
@@ -262,6 +323,12 @@ COLOR_FORMS = {
     "--l": ("oklch(0.62796 0.25768 29.2339)", "#ff0000"),
     "--m": ("oklch(62.796% 0.25768 29.2339deg)", "#ff0000"),
     "--n": ("oklch(0.9 0.4 145)", "#00ff00"),
+    "--o": ("hsla(0 100% 50% / 1)", "#ff0000"),
+    "--p": ("rgb(300 0 0)", "#ff0000"),
+    "--q": ("hsl(-120 100% 50%)", "#0000ff"),
+    "--r": ("oklch(1 0% 0)", "#ffffff"),
+    "--u": ("oklch(1 0 0 / 1)", "#ffffff"),
+    "--v": ("oklch(1e100 0 0)", "#ffffff"),
 }
 
 SKIPPED_FORMS = {
@@ -272,6 +339,11 @@ SKIPPED_FORMS = {
     "--s5": "red",
     "--s6": "oklch(0.7 none 30)",
     "--s7": "color(display-p3 1 0 0)",
+    "--s8": "#abcd",
+    "--s9": "rgb(1 2)",
+    "--s10": "rgb(1 2 3 4)",
+    "--s11": "oklch(1e200 0 0)",
+    "--s12": "oklch(0.5 1e200 0)",
 }
 
 
@@ -292,13 +364,15 @@ def test_out_of_gamut_oklch_clamps_each_linear_channel() -> None:
     assert module.parse_color("oklch(0.5 0.4 300)") == "#9300ff"
 
 
-def test_foreground_like_names_and_truncation(tmp_path: Path) -> None:
+def test_tokens_stop_at_500_and_skipped_names_at_20(tmp_path: Path) -> None:
     body = "\n".join(f"  --t{i}: #000000;" for i in range(5000))
+    body += "\n" + "\n".join(f"  --x{i}: a b c;" for i in range(25))
     data = _read_text(tmp_path, "many.css", ":root {\n" + body + "\n}\n")
 
     assert len(data["tokens"]) == 500
     assert data["truncated"] == 4500
     assert data["tokens"][0]["name"] == "--t0"
+    assert data["skipped"] == {"count": 25, "names": [f"--x{i}" for i in range(20)]}
 
 
 def test_imports_and_urls_are_never_opened(tmp_path: Path) -> None:
@@ -366,6 +440,36 @@ def test_path_rule_refuses_unusual_names(tmp_path: Path, rel: str) -> None:
     _expect_failure(_run("read", "--repo-root", str(tmp_path), rel, root=tmp_path), PATH_LINE)
 
 
+def test_absolute_paths_through_a_linked_folder_are_read(tmp_path: Path) -> None:
+    real = tmp_path / "real"
+    real.mkdir()
+    (real / "theme.css").write_text(":root { --primary: #111111; }", encoding="utf-8")
+    (tmp_path / "link").symlink_to(real)
+
+    for root in (real, tmp_path / "link"):
+        result = _run("read", "--repo-root", str(root), str(tmp_path / "link" / "theme.css"), root=root)
+        assert result.returncode == 0, result.stderr
+        assert json.loads(result.stdout)["file"] == "theme.css"
+
+
+def test_path_rule_refuses_the_root_and_a_root_that_is_a_file(tmp_path: Path) -> None:
+    (tmp_path / "a.css").write_text(":root { --a: 1; }", encoding="utf-8")
+
+    _expect_failure(_run("read", "--repo-root", str(tmp_path), ".", root=tmp_path), PATH_LINE)
+    _expect_failure(_run("read", "--repo-root", str(tmp_path / "a.css"), "a.css", root=tmp_path), PATH_LINE)
+    _expect_failure(_run("read", "a.css", "--repo-root", root=tmp_path), PATH_LINE)
+    assert _run("read", "a.css", "--repo-root", str(tmp_path), root=tmp_path).returncode == 0
+
+
+def test_format_is_checked_before_the_file_is_opened(tmp_path: Path) -> None:
+    (tmp_path / "DESIGN_SYSTEM.md").write_text("# x\n", encoding="utf-8")
+    (tmp_path / "a.css").write_text(":root { --a: 1; }", encoding="utf-8")
+
+    _expect_failure(_run("read", "missing.txt", root=tmp_path), FORMAT_LINE)
+    _expect_failure(_run("read", "DESIGN_SYSTEM.md", root=tmp_path), FORMAT_LINE)
+    _expect_failure(_run("contrast", "a.css", root=tmp_path), FORMAT_LINE)
+
+
 def test_path_rule_refuses_files_outside_the_root(tmp_path: Path) -> None:
     root = tmp_path / "repo"
     root.mkdir()
@@ -424,18 +528,58 @@ def test_argument_errors_end_with_a_fixed_line(tmp_path: Path) -> None:
 def test_repo_root_defaults_to_the_environment(tmp_path: Path) -> None:
     (tmp_path / "theme.css").write_text(":root { --primary: #111111; }", encoding="utf-8")
     env = {**os.environ, "LP_REPO_ROOT": str(tmp_path)}
-    result = subprocess.run(
-        [sys.executable, str(SCRIPT), "read", "theme.css"],
-        capture_output=True,
-        text=True,
-        timeout=LIMIT_SECONDS,
-        cwd=Path(SCRIPT).parent,
-        env=env,
-        check=False,
-    )
+    result = _run("read", "theme.css", root=SCRIPT.parent, env=env)
 
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["file"] == "theme.css"
+
+
+def test_dtcg_value_forms(tmp_path: Path) -> None:
+    big = 10**400
+    dtcg = {
+        "hexonly": {"$value": {"colorSpace": "display-p3", "components": [1, 0, 0], "hex": "#ff0000"}},
+        "srgb": {"$value": {"colorSpace": "srgb", "components": [0, 0, 1]}},
+        "group": {"$type": "dimension", "inner": {"gap": {"$value": "4px"}}},
+        "count": {"$type": "number", "$value": "4"},
+        "font": {"$type": "fontFamily", "$value": ["Fraunces", "serif"]},
+        "half": {"$value": {"colorSpace": "srgb", "components": [0, 0, 1], "alpha": 0.5}},
+        "flag": {"$value": {"colorSpace": "srgb", "components": [0, 0, 1], "alpha": True}},
+        "range": {"$value": {"colorSpace": "srgb", "components": [0, 0, 2]}},
+        "two": {"$value": {"colorSpace": "srgb", "components": [0, 0]}},
+        "huge": {"$value": big},
+        "hugecolor": {"$value": {"colorSpace": "srgb", "components": [big, 0, 0]}},
+        "hugeoklch": {"$value": {"colorSpace": "oklch", "components": [1e200, 0, 0]}},
+        "mismatch": {"$type": "dimension", "$value": "#ffffff"},
+    }
+    data = _read_text(tmp_path, "forms.tokens.json", json.dumps(dtcg))
+
+    assert _token(data, "hexonly")["light"] == "#ff0000"
+    assert _token(data, "srgb")["light"] == "#0000ff"
+    assert _token(data, "group.inner.gap") == {"name": "group.inner.gap", "type": "dimension", "light": "4px", "dark": None}
+    assert _token(data, "count")["type"] == "number"
+    assert _token(data, "font")["light"] == "Fraunces, serif"
+    assert sorted(data["skipped"]["names"]) == sorted(
+        ["half", "flag", "range", "two", "huge", "hugecolor", "hugeoklch", "mismatch"]
+    )
+
+
+def test_dtcg_duplicate_names_keep_the_first(tmp_path: Path) -> None:
+    text = '{"a.b": {"$value": "#111111"}, "a": {"b": {"$value": "#222222"}}}'
+    data = _read_text(tmp_path, "dup.tokens.json", text)
+
+    assert [token["name"] for token in data["tokens"]] == ["a.b"]
+    assert _token(data, "a.b")["light"] == "#111111"
+    assert data["skipped"]["count"] == 1
+
+
+def test_dtcg_nesting_deeper_than_32_cannot_be_parsed(tmp_path: Path) -> None:
+    def nested(depth: int) -> str:
+        return '{"g":' * depth + '{"$value": "#111111"}' + "}" * depth
+
+    data = _read_text(tmp_path, "ok.tokens.json", nested(32))
+    assert _token(data, ".".join(["g"] * 32))["light"] == "#111111"
+    (tmp_path / "deep.tokens.json").write_text(nested(33), encoding="utf-8")
+    _expect_failure(_run("read", "deep.tokens.json", root=tmp_path), PARSE_LINE)
 
 
 # --- read: untrusted text ---------------------------------------------------
@@ -481,32 +625,42 @@ def _pad(text: str, filler: str = " ") -> str:
     return text + filler * (HOSTILE_SIZE - len(text))
 
 
+def _digits(prefix: str, suffix: str) -> str:
+    return prefix + "1" * (HOSTILE_SIZE - len(prefix) - len(suffix)) + suffix
+
+
 HOSTILE_INPUTS = {
-    "comments.css": ("/*" * (HOSTILE_SIZE // 2)),
-    "string.css": _pad(':root { --a: "', "a"),
-    "plain.css": "a" * HOSTILE_SIZE,
-    "braces.css": "{" * HOSTILE_SIZE,
-    "decls.css": _pad(":root {", "--a:")[:HOSTILE_SIZE],
-    "nested.tokens.json": _pad("[" * 5000 + "]" * 5000),
+    "comments.css": ("/*" * (HOSTILE_SIZE // 2), PARSE_LINE),
+    "string.css": (_pad(':root { --a: "', "a"), PARSE_LINE),
+    "plain.css": ("a" * HOSTILE_SIZE, None),
+    "braces.css": ("{" * HOSTILE_SIZE, PARSE_LINE),
+    "decls.css": (_pad(":root {", "--a:")[:HOSTILE_SIZE], PARSE_LINE),
+    "nested.tokens.json": (_pad("[" * 5000 + "]" * 5000), PARSE_LINE),
+    "digits.css": (_digits(":root { --a: ", "!; }"), None),
+    "digits.tokens.json": (_digits('{"a": {"$value": "', '!"}}'), None),
+    "number.tokens.json": (_digits('{"a": {"$type": "number", "$value": "', '!"}}'), None),
 }
 
 
 @pytest.mark.parametrize("name", sorted(HOSTILE_INPUTS))
 def test_hostile_inputs_end_inside_the_limit(tmp_path: Path, name: str) -> None:
-    (tmp_path / name).write_text(HOSTILE_INPUTS[name], encoding="utf-8")
+    text, line = HOSTILE_INPUTS[name]
+    (tmp_path / name).write_text(text, encoding="utf-8")
     assert (tmp_path / name).stat().st_size == HOSTILE_SIZE
 
     result = _run("read", "--repo-root", str(tmp_path), name, root=tmp_path)
 
-    assert result.returncode in (0, 2)
-    assert name not in result.stderr
+    if line is not None:
+        _expect_failure(result, line)
+    else:
+        assert result.returncode == 0, result.stderr
+        assert len(result.stdout) < 1000
 
 
 def test_long_var_chain_ends_inside_the_limit(tmp_path: Path) -> None:
     steps = 10_000
     body = "".join(f"--v{i}: var(--v{i + 1});\n" for i in range(steps)) + f"--v{steps}: #000000;\n"
-    text = _pad(":root {\n" + body + "}\n/* ") + ""
-    text = text[: HOSTILE_SIZE - 2] + "*/"
+    text = _pad(":root {\n" + body + "}\n/* ")[: HOSTILE_SIZE - 2] + "*/"
     (tmp_path / "chain.css").write_text(text, encoding="utf-8")
     assert (tmp_path / "chain.css").stat().st_size == HOSTILE_SIZE
 
@@ -514,7 +668,8 @@ def test_long_var_chain_ends_inside_the_limit(tmp_path: Path) -> None:
 
     assert data["truncated"] + len(data["tokens"]) + data["skipped"]["count"] == steps + 1
     assert _token(data, f"--v{steps - 16}")["light"] == "#000000"
-    assert f"--v{steps - 17}" in data["skipped"]["names"] or data["skipped"]["count"] > 20
+    assert len(data["tokens"]) == 17
+    assert data["skipped"] == {"count": steps - 16, "names": [f"--v{i}" for i in range(20)]}
 
 
 # --- constants match the contract ------------------------------------------
@@ -552,17 +707,8 @@ def test_role_keys_and_pairs_match_the_contract() -> None:
 CORE = ["Primary", "Secondary", "Accent", "Background", "Surface", "Text (primary)", "Text (secondary)"]
 SEMANTIC = ["Success", "Warning", "Error", "Info"]
 FILLED = {
-    "Primary": ("#1a73e8", "#8ab4f8"),
-    "Secondary": ("#5f6368", "#9aa0a6"),
-    "Accent": ("#e37400", "#fdd663"),
-    "Background": ("#ffffff", "#202124"),
-    "Surface": ("#f8f9fa", "#292a2d"),
-    "Text (primary)": ("#202124", "#e8eaed"),
-    "Text (secondary)": ("#5f6368", "#9aa0a6"),
-    "Success": ("#188038", "#81c995"),
-    "Warning": ("#b06000", "#fdd663"),
-    "Error": ("#d93025", "#f28b82"),
-    "Info": ("#1967d2", "#8ab4f8"),
+    label: BRAND_ROLES["-".join(label.replace("(", "").replace(")", "").lower().split())]
+    for label in CORE + SEMANTIC
 }
 
 
@@ -691,6 +837,28 @@ def test_contrast_reasons_for_rows_not_computed(tmp_path: Path) -> None:
         in result.stdout
     )
     assert "calm" not in result.stdout
+
+
+def test_contrast_table_edges(tmp_path: Path) -> None:
+    core = "\n".join(f"| note | {label} | {FILLED[label][0]} |" for label in CORE)
+    late = "x" * 210 + " #000000"
+    text = (
+        "### Core Colors\n\n| Usage | Role | Value |\n| --- | --- | --- |\n"
+        "| note | Accent |\n"
+        f"{core}\n"
+        "| note | Primary | #000000 |\n"
+        "\n### Semantic Colors\n\n| Role | Value | Dark |\n| --- | --- | --- |\n"
+        f"| Success | {late} | not a color |\n"
+        "| Info | #1967d2 |" + " x |" * 14 + "\n"
+        "## Next\n\n| Warning | #000000 |\n"
+    )
+    result = _contrast_text(tmp_path, text)
+    rows = _rows(result.stdout)
+
+    assert result.returncode == 0, result.stderr
+    assert ["primary on background", "light", "#1a73e8", "#ffffff", "4.51", "3", "pass"] in rows
+    assert ["info on background", "light", "#1967d2", "#ffffff", "5.37", "3", "pass"] in rows
+    assert "success (unreadable), success (dark: unreadable), warning (unreadable)" in result.stdout
 
 
 def test_contrast_with_no_color_table(tmp_path: Path) -> None:

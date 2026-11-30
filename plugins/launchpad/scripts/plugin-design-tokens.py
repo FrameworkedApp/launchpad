@@ -22,6 +22,7 @@ skills/lp-frontend-design/references/design-system-contract.md.
 
 from __future__ import annotations
 
+import colorsys
 import json
 import math
 import os
@@ -84,10 +85,11 @@ MAX_TABLE_COLUMNS = 12
 
 PATH_PATTERN = re.compile(r"[A-Za-z0-9_@./-]{1,200}")
 NAME_PATTERN = re.compile(r"(?:--)?[A-Za-z0-9_.-]{1,80}")
-NUMBER_PATTERN = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?")
-DIMENSION_PATTERN = re.compile(
-    r"([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)([A-Za-z%]{1,8})?"
-)
+# Each digit run can be matched one way only, so a failed match is linear.
+_NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
+NUMBER_PATTERN = re.compile(_NUMBER)
+DIMENSION_PATTERN = re.compile(f"({_NUMBER})([A-Za-z%]{{1,8}})?")
+HEX_PATTERN = re.compile(r"#(?:[0-9a-f]{3}|[0-9a-f]{6})")
 FAMILY_PATTERN = re.compile(r"[A-Za-z0-9 -]{1,40}")
 FUNCTION_PATTERN = re.compile(r"(rgba?|hsla?|oklch)\(([^()]*)\)")
 DTCG_ALIAS = re.compile(r"\{([A-Za-z0-9_.-]{1,80})\}")
@@ -139,7 +141,10 @@ def resolve_path(root_arg: str, given: str) -> tuple[str, str]:
     root = os.path.realpath(root_arg)
     if not os.path.isdir(root):
         raise Failure(PATH_LINE)
-    rel = os.path.relpath(given, root) if os.path.isabs(given) else given
+    if os.path.isabs(given):
+        parent = os.path.realpath(os.path.dirname(given))
+        given = os.path.relpath(os.path.join(parent, os.path.basename(given)), root)
+    rel = given
     if not PATH_PATTERN.fullmatch(rel) or rel.startswith("-") or ".." in rel.split("/"):
         raise Failure(PATH_LINE)
     rel = posixpath.normpath(rel)
@@ -150,25 +155,18 @@ def resolve_path(root_arg: str, given: str) -> tuple[str, str]:
 
 
 def read_bytes(full: str) -> bytes:
-    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    flags = os.O_RDONLY
+    for name in ("O_NONBLOCK", "O_NOFOLLOW", "O_BINARY"):
+        flags |= getattr(os, name, 0)
     try:
         fd = os.open(full, flags)
     except OSError as exc:
         raise Failure(PATH_LINE) from exc
-    chunks: list[bytes] = []
-    try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
-            raise Failure(PATH_LINE)
-        remaining = MAX_BYTES + 1
-        while remaining > 0:
-            chunk = os.read(fd, min(remaining, 65536))
-            if not chunk:
-                break
-            chunks.append(chunk)
-            remaining -= len(chunk)
-    finally:
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
         os.close(fd)
-    data = b"".join(chunks)
+        raise Failure(PATH_LINE)
+    with os.fdopen(fd, "rb") as handle:
+        data = handle.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
         raise Failure(SIZE_LINE)
     return data
@@ -186,9 +184,20 @@ def decode(data: bytes) -> str:
 
 
 def _finite(text: str) -> float | None:
-    if not NUMBER_PATTERN.fullmatch(text):
+    if len(text) > MAX_VALUE_CHARS or not NUMBER_PATTERN.fullmatch(text):
         return None
     number = float(text)
+    return number if math.isfinite(number) else None
+
+
+def _as_float(value: object) -> float | None:
+    """A JSON number as a finite float; bools and out-of-range integers are None."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
     return number if math.isfinite(number) else None
 
 
@@ -198,12 +207,12 @@ def _format_number(number: float) -> str:
     return f"{number:.6g}"
 
 
+def _unit(number: float) -> float:
+    return min(max(number, 0.0), 1.0)
+
+
 def _to_hex(channels: tuple[float, float, float]) -> str:
-    out = []
-    for channel in channels:
-        value = int(math.floor(min(max(channel, 0.0), 1.0) * 255 + 0.5))
-        out.append(f"{value:02x}")
-    return "#" + "".join(out)
+    return "#" + "".join(f"{int(_unit(c) * 255 + 0.5):02x}" for c in channels)
 
 
 def _component(token: str, percent_scale: float) -> float | None:
@@ -231,64 +240,44 @@ def _split_function_args(inner: str) -> tuple[list[str], str | None] | None:
 
 
 def _srgb_encode(linear: float) -> float:
-    linear = min(max(linear, 0.0), 1.0)
+    linear = _unit(linear)
     if linear <= 0.0031308:
         return 12.92 * linear
     return 1.055 * linear ** (1 / 2.4) - 0.055
 
 
-def oklch_to_hex(lightness: float, chroma: float, hue: float) -> str:
-    """OKLCH to sRGB hex; each linear channel is clamped to 0 to 1 before encoding."""
+def oklch_to_hex(lightness: float, chroma: float, hue: float) -> str | None:
+    """OKLCH to sRGB hex; each linear channel is clamped to 0 to 1 before encoding.
+
+    Returns None when a value is too large to convert.
+    """
     radians = math.radians(hue)
     a = chroma * math.cos(radians)
     b = chroma * math.sin(radians)
-    l_ = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3
-    m_ = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3
-    s_ = (lightness - 0.0894841775 * a - 1.2914855480 * b) ** 3
+    try:
+        l_ = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3
+        m_ = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3
+        s_ = (lightness - 0.0894841775 * a - 1.2914855480 * b) ** 3
+    except OverflowError:
+        return None
     red = 4.0767416621 * l_ - 3.3077115913 * m_ + 0.2309699292 * s_
     green = -1.2684380046 * l_ + 2.6097574011 * m_ - 0.3413193965 * s_
     blue = -0.0041960863 * l_ - 0.7034186147 * m_ + 1.7076147010 * s_
     return _to_hex((_srgb_encode(red), _srgb_encode(green), _srgb_encode(blue)))
 
 
-def _hsl_to_rgb(
-    hue: float, saturation: float, light: float
-) -> tuple[float, float, float]:
-    hue = (hue % 360) / 360
-    saturation = min(max(saturation, 0.0), 1.0)
-    light = min(max(light, 0.0), 1.0)
-    q = (
-        light * (1 + saturation)
-        if light < 0.5
-        else light + saturation - light * saturation
-    )
-    p = 2 * light - q
-
-    def channel(t: float) -> float:
-        t %= 1
-        if t < 1 / 6:
-            return p + (q - p) * 6 * t
-        if t < 1 / 2:
-            return q
-        if t < 2 / 3:
-            return p + (q - p) * (2 / 3 - t) * 6
-        return p
-
-    return channel(hue + 1 / 3), channel(hue), channel(hue - 1 / 3)
-
-
 def parse_color(text: str) -> str | None:
     """Return six-digit lowercase hex for #rgb, #rrggbb, rgb(), hsl() or oklch()."""
+    if len(text) > MAX_VALUE_CHARS:
+        return None
     value = text.strip().lower()
     if len(value) > MAX_CELL_CHARS:
         return None
     if value.startswith("#"):
+        if not HEX_PATTERN.fullmatch(value):
+            return None
         digits = value[1:]
-        if len(digits) in (3, 6) and all(c in "0123456789abcdef" for c in digits):
-            return "#" + (
-                digits if len(digits) == 6 else "".join(c * 2 for c in digits)
-            )
-        return None
+        return "#" + (digits if len(digits) == 6 else "".join(c * 2 for c in digits))
     match = FUNCTION_PATTERN.fullmatch(value)
     if not match:
         return None
@@ -313,7 +302,9 @@ def parse_color(text: str) -> str | None:
         light = _component(parts[2].removesuffix("%") + "%", 1.0)
         if hue is None or saturation is None or light is None:
             return None
-        return _to_hex(_hsl_to_rgb(hue, saturation, light))
+        return _to_hex(
+            colorsys.hls_to_rgb(hue % 360 / 360, _unit(light), _unit(saturation))
+        )
     lightness = _component(parts[0], 1.0)
     chroma = _component(parts[1], 0.4)
     hue = _hue(parts[2])
@@ -327,8 +318,8 @@ def _dtcg_color(value: object) -> str | None:
         return parse_color(value)
     if not isinstance(value, dict):
         return None
-    alpha = value.get("alpha", 1)
-    if isinstance(alpha, bool) or not isinstance(alpha, int | float) or not alpha >= 1:
+    alpha = _as_float(value.get("alpha", 1))
+    if alpha is None or alpha < 1:
         return None
     space = value.get("colorSpace")
     components = value.get("components")
@@ -337,13 +328,7 @@ def _dtcg_color(value: object) -> str | None:
         and isinstance(components, list)
         and len(components) == 3
     ):
-        numbers = [
-            float(c)
-            for c in components
-            if isinstance(c, int | float)
-            and not isinstance(c, bool)
-            and math.isfinite(c)
-        ]
+        numbers = [n for n in map(_as_float, components) if n is not None]
         if len(numbers) == 3:
             if space == "oklch":
                 return oklch_to_hex(*numbers)
@@ -357,14 +342,8 @@ def _dtcg_color(value: object) -> str | None:
 
 
 def _number(value: object) -> str | None:
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int | float):
-        return _format_number(float(value)) if math.isfinite(value) else None
-    if isinstance(value, str):
-        number = _finite(value.strip())
-        return None if number is None else _format_number(number)
-    return None
+    number = _finite(value.strip()) if isinstance(value, str) else _as_float(value)
+    return None if number is None else _format_number(number)
 
 
 def _dimension(value: object) -> str | None:
@@ -378,13 +357,13 @@ def _dimension(value: object) -> str | None:
         formatted = _number(number)
         return None if formatted is None else formatted + unit
     if isinstance(value, str):
+        if len(value) > MAX_VALUE_CHARS:
+            return None
         match = DIMENSION_PATTERN.fullmatch(value.strip())
-        if not match:
+        number = _number(match.group(1)) if match else None
+        if match is None or number is None:
             return None
-        number = float(match.group(1))
-        if not math.isfinite(number):
-            return None
-        return _format_number(number) + (match.group(2) or "")
+        return number + (match.group(2) or "")
     return _number(value)
 
 
@@ -421,6 +400,8 @@ def typed_value(
         "number": _number,
         "fontFamily": _font,
     }
+    if isinstance(value, str) and len(value) > MAX_VALUE_CHARS:
+        return None
     if declared is not None:
         reader = readers.get(declared)
         result = reader(value) if reader else None
@@ -428,10 +409,7 @@ def typed_value(
     color = _dtcg_color(value)
     if color is not None:
         return "color", color
-    if isinstance(value, int | float) and not isinstance(value, bool):
-        number = _number(value)
-        return None if number is None else ("number", number)
-    dimension = _dimension(value) if isinstance(value, str | dict) else None
+    dimension = _dimension(value)
     if dimension is not None:
         unitless = _finite(dimension) is not None
         return ("number" if unitless else "dimension"), dimension
@@ -445,56 +423,48 @@ def typed_value(
 # --- token collection ---------------------------------------------------------
 
 
-@dataclass
+@dataclass(eq=False)
 class Entry:
     name: str
     declared: str | None = None
     light: object = None
     dark: object = None
+    # (type, light value, dark value) once read; None when unreadable.
+    typed: tuple[str, str | None, str | None] | None = None
+    used: bool = False
 
 
 @dataclass
 class Collection:
     order: list[Entry] = field(default_factory=list)
     by_name: dict[str, Entry] = field(default_factory=dict)
-    others: list[Entry] = field(default_factory=list)
     others_by_name: dict[str, Entry] = field(default_factory=dict)
     unnamed_skips: int = 0
 
 
-class Resolver:
-    """Follows whole-value references to a depth of 16; cycles and longer chains fail."""
-
-    def __init__(self, collection: Collection, pattern: re.Pattern[str]) -> None:
-        self.collection = collection
-        self.pattern = pattern
-
-    def target(self, name: str) -> Entry | None:
-        return self.collection.by_name.get(name) or self.collection.others_by_name.get(
-            name
+def resolve(
+    collection: Collection, pattern: re.Pattern[str], entry: Entry, mode: str
+) -> tuple[object, str | None] | None:
+    """Follow whole-value references to a depth of 16; cycles and longer chains fail."""
+    value = entry.dark if mode == "dark" else entry.light
+    declared = entry.declared
+    seen = {entry.name}
+    for _ in range(MAX_REFERENCE_DEPTH + 1):
+        match = pattern.fullmatch(value) if isinstance(value, str) else None
+        if match is None:
+            return value, declared
+        name = match.group(1)
+        target = collection.by_name.get(name) or collection.others_by_name.get(name)
+        if target is None or target.name in seen:
+            return None
+        seen.add(target.name)
+        declared = declared or target.declared
+        value = (
+            target.dark if mode == "dark" and target.dark is not None else target.light
         )
-
-    def resolve(self, entry: Entry, mode: str) -> tuple[object, str | None] | None:
-        value = entry.dark if mode == "dark" else entry.light
-        declared = entry.declared
-        seen = {entry.name}
-        for _ in range(MAX_REFERENCE_DEPTH + 1):
-            match = self.pattern.fullmatch(value) if isinstance(value, str) else None
-            if match is None:
-                return value, declared
-            target = self.target(match.group(1))
-            if target is None or target.name in seen:
-                return None
-            seen.add(target.name)
-            declared = declared or target.declared
-            value = (
-                target.dark
-                if mode == "dark" and target.dark is not None
-                else target.light
-            )
-            if value is None:
-                return None
-        return None
+        if value is None:
+            return None
+    return None
 
 
 def collect_dtcg(text: str) -> Collection:
@@ -508,16 +478,18 @@ def collect_dtcg(text: str) -> Collection:
     stack: list[tuple[dict, tuple[str, ...], str | None]] = [(document, (), None)]
     while stack:
         node, path, inherited = stack.pop()
+        if len(path) > MAX_NESTING:
+            raise Failure(PARSE_LINE)
         own_type = node.get("$type")
         declared = own_type if isinstance(own_type, str) else inherited
         if path and "$value" in node:
             name = ".".join(path)
-            if not NAME_PATTERN.fullmatch(name):
+            if not NAME_PATTERN.fullmatch(name) or name in collection.by_name:
                 collection.unnamed_skips += 1
                 continue
             entry = Entry(name=name, declared=declared, light=node["$value"])
             collection.order.append(entry)
-            collection.by_name.setdefault(name, entry)
+            collection.by_name[name] = entry
             continue
         children = [
             (key, child)
@@ -576,7 +548,9 @@ def _frame(prelude: str, parent: Frame) -> Frame:
             return Frame(theme=True, dark=parent.dark, root=parent.root)
         if keyword == "@media":
             query = re.sub(r"\s+", "", prelude[6:]).lower()
-            dark = parent.dark or query == "(prefers-color-scheme:dark)"
+            dark = parent.dark or (
+                "(prefers-color-scheme:dark)" in query and not query.startswith("not")
+            )
             return Frame(theme=parent.theme, dark=dark, root=parent.root)
         return parent
     selectors = _split_selectors(prelude)
@@ -585,7 +559,7 @@ def _frame(prelude: str, parent: Frame) -> Frame:
         DARK_CLASS.search(_without_not(s)) or DARK_ATTRIBUTE.search(_without_not(s))
         for s in selectors
     )
-    return Frame(theme=parent.theme, dark=bool(dark), root=root)
+    return Frame(theme=parent.theme, dark=dark, root=root)
 
 
 def _record(collection: Collection, frame: Frame, declaration: str) -> None:
@@ -600,21 +574,14 @@ def _record(collection: Collection, frame: Frame, declaration: str) -> None:
     if value.lower().endswith("!important"):
         value = value[: -len("!important")].strip()
     eligible = frame.theme or frame.dark or frame.root
-    mode = "dark" if frame.dark else "light"
-    if eligible:
-        entry = collection.by_name.get(name)
-        if entry is None:
-            entry = Entry(name=name)
-            collection.by_name[name] = entry
-            collection.order.append(entry)
-    else:
-        if name in collection.others_by_name:
-            return
-        entry = Entry(name=name)
-        collection.others_by_name[name] = entry
-        collection.others.append(entry)
+    table = collection.by_name if eligible else collection.others_by_name
+    entry = table.get(name)
+    if entry is not None and not eligible:
+        return
+    if entry is None:
+        entry = table[name] = Entry(name=name)
         collection.order.append(entry)
-    if mode == "dark":
+    if frame.dark:
         entry.dark = value
     else:
         entry.light = value
@@ -688,72 +655,76 @@ def _role_names(key: str, format_name: str) -> tuple[list[str], list[str]]:
     return [f"--role-{key}", f"--{key}", f"--color-{key}"], []
 
 
-def read_tokens(text: str, rel: str) -> dict:
-    lowered = rel.lower()
-    if lowered.endswith(".json"):
-        format_name, pattern = "dtcg", DTCG_ALIAS
-        collection = collect_dtcg(text)
-    elif lowered.endswith(".css"):
-        format_name, pattern = "css", CSS_VAR
-        collection = collect_css(text)
-    else:
-        raise Failure(FORMAT_LINE)
-    resolver = Resolver(collection, pattern)
-
-    values: dict[int, tuple[str, str | None, str | None] | None] = {}
-    for entry in collection.order:
-        light = resolver.resolve(entry, "light") if entry.light is not None else None
-        dark = resolver.resolve(entry, "dark") if entry.dark is not None else None
+def _typed(entry: Entry, collection: Collection, pattern: re.Pattern[str]) -> None:
+    light = (
+        resolve(collection, pattern, entry, "light")
+        if entry.light is not None
+        else None
+    )
+    dark = (
+        resolve(collection, pattern, entry, "dark") if entry.dark is not None else None
+    )
+    try:
         light_typed = typed_value(entry.name, light[1], light[0]) if light else None
         dark_typed = typed_value(entry.name, dark[1], dark[0]) if dark else None
-        if light_typed is None and dark_typed is None:
-            values[id(entry)] = None
-            continue
-        kind = (light_typed or dark_typed or ("", ""))[0]
-        values[id(entry)] = (
+    except (OverflowError, ValueError):
+        return
+    kind = (light_typed or dark_typed or ("", ""))[0]
+    if kind:
+        entry.typed = (
             kind,
             light_typed[1] if light_typed else None,
             dark_typed[1] if dark_typed and dark_typed[0] == kind else None,
         )
 
+
+def _first(collection: Collection, names: list[str]) -> Entry | None:
+    return next((collection.by_name[n] for n in names if n in collection.by_name), None)
+
+
+def read_tokens(text: str, rel: str) -> dict:
+    if rel.lower().endswith(".json"):
+        format_name, pattern = "dtcg", DTCG_ALIAS
+        collection = collect_dtcg(text)
+    else:
+        format_name, pattern = "css", CSS_VAR
+        collection = collect_css(text)
+    for entry in collection.order:
+        _typed(entry, collection, pattern)
+
     roles: dict[str, dict[str, str | None]] = {}
-    used: set[int] = set()
     for key in ROLE_KEYS:
         light_names, dark_names = _role_names(key, format_name)
-        light_entry = next(
-            (collection.by_name[n] for n in light_names if n in collection.by_name),
-            None,
-        )
-        if light_entry is None:
+        light_entry = _first(collection, light_names)
+        light_value = light_entry.typed if light_entry else None
+        if light_entry is None or light_value is None or light_value[0] != "color":
             continue
-        light_value = values.get(id(light_entry))
-        if light_value is None or light_value[0] != "color" or light_value[1] is None:
+        if light_value[1] is None:
             continue
         dark_hex = light_value[2]
-        dark_entry = next(
-            (collection.by_name[n] for n in dark_names if n in collection.by_name), None
-        )
-        if dark_entry is not None:
-            dark_value = values.get(id(dark_entry))
-            if dark_value is not None and dark_value[0] == "color":
-                dark_hex = dark_value[1]
-                used.add(id(dark_entry))
+        dark_entry = _first(collection, dark_names)
+        if (
+            dark_entry is not None
+            and dark_entry.typed
+            and dark_entry.typed[0] == "color"
+        ):
+            dark_hex = dark_entry.typed[1]
+            dark_entry.used = True
         roles[key] = {
             "light": light_value[1],
             "dark": dark_hex,
             "token": light_entry.name,
         }
-        used.add(id(light_entry))
+        light_entry.used = True
 
     tokens: list[dict[str, str | None]] = []
     skipped_names: list[str] = []
     skipped = collection.unnamed_skips
     truncated = 0
     for entry in collection.order:
-        if id(entry) in used:
+        if entry.used:
             continue
-        value = values.get(id(entry))
-        if value is None:
+        if entry.typed is None:
             skipped += 1
             if len(skipped_names) < MAX_SKIPPED_NAMES:
                 skipped_names.append(entry.name)
@@ -761,8 +732,9 @@ def read_tokens(text: str, rel: str) -> dict:
         if len(tokens) >= MAX_TOKENS:
             truncated += 1
             continue
+        kind, light_value, dark_value = entry.typed
         tokens.append(
-            {"name": entry.name, "type": value[0], "light": value[1], "dark": value[2]}
+            {"name": entry.name, "type": kind, "light": light_value, "dark": dark_value}
         )
 
     return {
@@ -847,8 +819,6 @@ def contrast_ratio(foreground: str, background: str) -> float:
 
 
 def contrast_section(text: str, rel: str) -> str:
-    if not rel.lower().endswith(".md"):
-        raise Failure(FORMAT_LINE)
     lines = text.split("\n")
     light: dict[str, tuple[str | None, str]] = {}
     dark: dict[str, tuple[str | None, str]] = {}
@@ -921,6 +891,9 @@ def contrast_section(text: str, rel: str) -> str:
 def run(argv: list[str]) -> str:
     command, root, given = parse_args(argv)
     full, rel = resolve_path(root, given)
+    suffixes = (".json", ".css") if command == "read" else (".md",)
+    if not rel.lower().endswith(suffixes):
+        raise Failure(FORMAT_LINE)
     text = decode(read_bytes(full))
     if command == "read":
         return json.dumps(read_tokens(text, rel), indent=2) + "\n"
