@@ -162,3 +162,67 @@ def test_frontend_skill_links_the_contract() -> None:
 def test_design_system_files_hold_no_em_dash() -> None:
     for path in _B1_NEW_FILES:
         assert "\u2014" not in path.read_text(encoding="utf-8"), path.name
+
+
+_UPDATE_SPEC = _PLUGIN_ROOT / "commands" / "lp-update-spec.md"
+_SCRIPT_CALL = "python3 ${CLAUDE_PLUGIN_ROOT}/scripts/plugin-design-tokens.py"
+_FILES_THAT_CALL_THE_SCRIPT = (
+    _DEFINE_DESIGN,
+    _UPDATE_SPEC,
+    _PLUGIN_ROOT / "agents" / "design" / "lp-design-ui-auditor.md",
+    _PLUGIN_ROOT / "agents" / "design" / "lp-design-alignment-checker.md",
+    _PLUGIN_ROOT / "commands" / "lp-design-polish.md",
+    _PLUGIN_ROOT / "commands" / "lp-plan.md",
+)
+_POINTER_LINE = (
+    "Already have a design system? Give me the path of its token file "
+    "(.tokens.json, or a CSS file of custom properties) and I will import it. "
+    "Otherwise we carry on here."
+)
+
+
+def test_step_3b_sits_between_step_3_and_step_4() -> None:
+    text = _text(_DEFINE_DESIGN)
+    step3 = text.find("\n## Step 3: Detect Mode\n")
+    step3b = text.find("\n## Step 3b: Look for a Design System to Import\n")
+    step4 = text.find("\n## Step 4: ")
+
+    assert -1 < step3 < step3b < step4
+
+
+def test_interview_question_headings_stay_in_order() -> None:
+    headings = re.findall(r"^### ((?:DS|AF|FG)-\d+): ", _text(_DEFINE_DESIGN), re.MULTILINE)
+
+    assert headings == (
+        [f"DS-{n}" for n in range(9)]
+        + [f"AF-{n}" for n in range(1, 7)]
+        + [f"FG-{n}" for n in range(1, 4)]
+    )
+
+
+def test_pointer_line_is_printed_in_step_3b_only() -> None:
+    text = _text(_DEFINE_DESIGN)
+    step3b = _section(text, "## Step 3b: Look for a Design System to Import")
+
+    assert text.count(_POINTER_LINE) == 1
+    assert _POINTER_LINE in step3b
+
+
+def test_template_records_the_source() -> None:
+    step5 = _section(_text(_DEFINE_DESIGN), "## Step 5: Write DESIGN_SYSTEM.md")
+
+    assert "**Source**: [interview / imported (<file>)]" in step5
+
+
+def test_update_spec_leaves_imported_values_with_the_source() -> None:
+    assert "That value belongs to the imported source" in _text(_UPDATE_SPEC)
+
+
+def test_every_script_call_names_the_plugin_path() -> None:
+    for path in _FILES_THAT_CALL_THE_SCRIPT:
+        text = _text(path)
+        for match in re.finditer(r"plugin-design-tokens\.py", text):
+            start = match.start() - len(_SCRIPT_CALL) + len("plugin-design-tokens.py")
+            assert text[start : match.end()] == _SCRIPT_CALL, (path.name, match.start())
+    assert _SCRIPT_CALL in _text(_DEFINE_DESIGN)
+    assert _SCRIPT_CALL in _text(_UPDATE_SPEC)

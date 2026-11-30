@@ -160,6 +160,8 @@ How should the app handle network connectivity loss?
 
 After the user answers, write ONLY the changed field to the appropriate file. Do not modify other sections.
 
+**Imported design system.** When `docs/architecture/DESIGN_SYSTEM.md` has `**Source**: imported`, a color or type value is edited only where it carries a mark (a color row whose Usage note starts "Filled from", or a type line that ends "(not in the source)"), and the mark is kept. For any other color or type value, print "That value belongs to the imported source. Change it in the source file, then run /lp-define-design and say 'import again'." After any color value in DESIGN_SYSTEM.md changes, run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/plugin-design-tokens.py contrast 'docs/architecture/DESIGN_SYSTEM.md'` and replace the `### Contrast` section with its output; if it exits 2, print its stderr line and remove the section.
+
 ### For Inconsistencies:
 
 Present the mismatch and ask the user which version is correct:
