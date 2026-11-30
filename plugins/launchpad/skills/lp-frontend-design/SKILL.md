@@ -41,9 +41,10 @@ Choose fonts that are beautiful, unique, and interesting. Pair a distinctive dis
 **DO**: Use a modular type scale with fluid sizing (clamp)
 **DO**: Vary font weights and sizes to create clear visual hierarchy
 **DON'T**: Use overused fonts—Inter, Roboto, Arial, Open Sans, system defaults
-A font recorded in the project's DESIGN_SYSTEM.md is the project's decision; use it as recorded.
 **DON'T**: Use monospace typography as lazy shorthand for "technical/developer" vibes
 **DON'T**: Put large icons with rounded corners above every heading—they rarely add value and make sites look templated
+
+A font recorded in the project's DESIGN_SYSTEM.md is the project's decision; use it as recorded.
 
 ### Color & Theme
 
