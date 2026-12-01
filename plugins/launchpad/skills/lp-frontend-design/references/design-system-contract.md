@@ -46,6 +46,7 @@ Elevation, motion, the license register, brand colors beyond the roles, and logo
 - Design Tokens Community Group format: `role.light.<key>`, `role.dark.<key>`, or `role.<key>`.
 - CSS: among properties declared under `:root`, `html`, an `@theme` block or a dark rule, the first of `--role-<key>`, `--<key>`, `--color-<key>` that exists.
 - A CSS declaration is dark in exactly three forms: a selector of its rule holds the class `.dark`; or the attribute `data-theme` equal to `dark` (as in `:root[data-theme="dark"]`); or the rule is inside `@media (prefers-color-scheme: dark)`.
+- Declarations inside any other at-rule, except `@layer` and `@theme`, are not read. Between two declarations of a property, `!important` and cascade layers decide, then the later one; between a light and a dark declaration of equal rank, the dark one. A `var()` reference resolves only to properties read under these rules, and in dark to its target's dark value when the target has one.
 - A source with one mode fills `Value`. Every other token is listed for the user to place: a typical theme file matches a few roles by name and the rest by proposal.
 
 ## Recorded values

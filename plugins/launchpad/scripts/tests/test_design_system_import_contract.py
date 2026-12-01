@@ -264,3 +264,12 @@ def test_first_draft_loads_imported_stylesheets_before_building() -> None:
     build_ui = step.find("Build UI components")
 
     assert -1 < build < load_rule < question < build_ui
+
+
+def test_first_draft_imports_only_existing_files_other_than_the_stylesheet() -> None:
+    step = _between(_text(_PLAN), "### Step 2a:", "### Step 2b:")
+    load_rule = step.find("**Load rule (every run of Step 2a).**")
+    question = step.find('"Add these imports to <stylesheet>? Each file is loaded whole, as it is."')
+
+    for reason in ("(skipped, missing)", "(skipped, same file)", "(skipped, import cycle)"):
+        assert load_rule < step.find(reason) < question, reason

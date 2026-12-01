@@ -30,7 +30,7 @@ import posixpath
 import re
 import stat
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal
 
 CONTRACT_VERSION = 1
@@ -430,6 +430,9 @@ class Entry:
     declared: str | None = None
     light: object = None
     dark: object = None
+    # Cascade rank of the declaration that set each value (CSS only).
+    light_rank: int = 0
+    dark_rank: int = 0
     # (type, light value, dark value) once read; None when unreadable.
     typed: tuple[str, str | None, str | None] | None = None
     used: bool = False
@@ -439,7 +442,6 @@ class Entry:
 class Collection:
     order: list[Entry] = field(default_factory=list)
     by_name: dict[str, Entry] = field(default_factory=dict)
-    others_by_name: dict[str, Entry] = field(default_factory=dict)
     dropped: int = 0
 
 
@@ -449,8 +451,11 @@ def resolve(
     entry: Entry,
     mode: Literal["light", "dark"],
 ) -> tuple[object, str | None] | None:
-    """Follow whole-value references to a depth of 16; cycles and longer chains fail."""
-    value = entry.dark if mode == "dark" else entry.light
+    """Follow whole-value references to a depth of 16; cycles and longer chains fail.
+
+    In dark mode each token in the chain gives its dark value when it has one.
+    """
+    value = entry.dark if mode == "dark" and entry.dark is not None else entry.light
     declared = entry.declared
     seen = {entry.name}
     for _ in range(MAX_REFERENCE_DEPTH + 1):
@@ -460,7 +465,7 @@ def resolve(
         if match is None:
             return value, declared
         name = match.group(1)
-        target = collection.by_name.get(name) or collection.others_by_name.get(name)
+        target = collection.by_name.get(name)
         if target is None or target.name in seen:
             return None
         seen.add(target.name)
@@ -543,27 +548,31 @@ class Frame:
     theme: bool = False
     dark: bool = False
     root: bool = False
+    layered: bool = False
+    # Inside an at-rule whose condition the contract does not name: not read.
+    conditional: bool = False
 
 
 def _frame(prelude: str, parent: Frame) -> Frame:
     if len(prelude) > MAX_PRELUDE_CHARS:
-        return Frame(theme=parent.theme, dark=parent.dark)
+        return replace(parent, root=False)
     if prelude.startswith("@"):
         keyword = prelude.split(None, 1)[0].lower()
         if keyword == "@theme":
-            return Frame(theme=True, dark=parent.dark, root=parent.root)
-        if keyword == "@media":
-            query = re.sub(r"\s+", "", prelude[6:]).lower()
-            dark = parent.dark or query == "(prefers-color-scheme:dark)"
-            return Frame(theme=parent.theme, dark=dark, root=parent.root)
-        return parent
+            return replace(parent, theme=True)
+        if keyword == "@layer":
+            return replace(parent, layered=True)
+        query = re.sub(r"\s+", "", prelude[6:]).lower()
+        if keyword == "@media" and query == "(prefers-color-scheme:dark)":
+            return replace(parent, dark=True)
+        return replace(parent, conditional=True)
     selectors = _split_selectors(prelude)
     root = any(ROOT_SELECTOR.fullmatch(selector.lower()) for selector in selectors)
     dark = parent.dark or any(
         DARK_CLASS.search(_without_not(s)) or DARK_ATTRIBUTE.search(_without_not(s))
         for s in selectors
     )
-    return Frame(theme=parent.theme, dark=dark, root=root)
+    return replace(parent, dark=dark, root=root)
 
 
 def _record(collection: Collection, frame: Frame, declaration: str) -> None:
@@ -574,21 +583,24 @@ def _record(collection: Collection, frame: Frame, declaration: str) -> None:
     if not colon or not NAME_PATTERN.fullmatch(name):
         collection.dropped += 1
         return
-    value = value.strip()
-    if value.lower().endswith("!important"):
-        value = value[: -len("!important")].strip()
-    eligible = frame.theme or frame.dark or frame.root
-    table = collection.by_name if eligible else collection.others_by_name
-    entry = table.get(name)
-    if entry is not None and not eligible:
+    if frame.conditional or not (frame.theme or frame.dark or frame.root):
         return
+    value = value.strip()
+    important = value.lower().endswith("!important")
+    if important:
+        value = value[: -len("!important")].strip()
+    # Cascade origin order: layered normal < unlayered normal < unlayered
+    # important < layered important; within a rank the later one wins.
+    rank = (3 if frame.layered else 2) if important else (0 if frame.layered else 1)
+    entry = collection.by_name.get(name)
     if entry is None:
-        entry = table[name] = Entry(name=name)
+        entry = collection.by_name[name] = Entry(name=name)
         collection.order.append(entry)
     if frame.dark:
-        entry.dark = value
-    else:
-        entry.light = value
+        if entry.dark is None or rank >= entry.dark_rank:
+            entry.dark, entry.dark_rank = value, rank
+    elif entry.light is None or rank >= entry.light_rank:
+        entry.light, entry.light_rank = value, rank
 
 
 def collect_css(text: str) -> Collection:
@@ -647,6 +659,10 @@ def collect_css(text: str) -> Collection:
         index += 1
     if frames or parens:
         raise Failure(PARSE_LINE)
+    for entry in collection.order:
+        # A light declaration applies in dark too and wins there on a higher rank.
+        if entry.dark is not None and entry.light_rank > entry.dark_rank:
+            entry.dark = entry.light
     return collection
 
 
@@ -665,14 +681,20 @@ def _type_entry(entry: Entry, collection: Collection, pattern: re.Pattern[str]) 
         if entry.light is not None
         else None
     )
+    # A token with no dark declaration of its own still has a dark value when
+    # its reference chain reaches one, as the browser resolves it.
     dark = (
-        resolve(collection, pattern, entry, "dark") if entry.dark is not None else None
+        resolve(collection, pattern, entry, "dark")
+        if entry.dark is not None or entry.light is not None
+        else None
     )
     try:
         light_typed = typed_value(entry.name, light[1], light[0]) if light else None
         dark_typed = typed_value(entry.name, dark[1], dark[0]) if dark else None
     except (OverflowError, ValueError):
         return
+    if entry.dark is None and dark_typed == light_typed:
+        dark_typed = None
     first = light_typed or dark_typed
     if first is not None:
         kind = first[0]

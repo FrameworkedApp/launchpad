@@ -234,20 +234,112 @@ def test_dark_media_query_form(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("at_rule", "dark", "light"),
+    "at_rule",
     [
-        ("@media screen and (prefers-color-scheme: dark)", None, "#222222"),
-        ("@media not all and (prefers-color-scheme: dark)", None, "#222222"),
-        ("@media (prefers-color-scheme: light)", None, "#222222"),
-        ("@layer base", None, "#222222"),
-        ("@supports (color: oklch(0 0 0))", None, "#222222"),
+        "@media screen and (prefers-color-scheme: dark)",
+        "@media not all and (prefers-color-scheme: dark)",
+        "@media (prefers-color-scheme: light)",
+        "@media (min-width: 768px)",
+        "@supports (color: oklch(0 0 0))",
+        "@container (min-width: 1px)",
+        "@layer base",
     ],
 )
-def test_at_rules_around_root(tmp_path: Path, at_rule: str, dark: str | None, light: str) -> None:
+def test_a_conditional_or_layered_root_does_not_replace_the_base_value(
+    tmp_path: Path, at_rule: str
+) -> None:
     css = f":root {{ --primary: #111111; }}\n{at_rule} {{ :root {{ --primary: #222222; }} }}\n"
     data = _read_text(tmp_path, "at.css", css)
 
-    assert data["roles"]["primary"] == {"light": light, "dark": dark, "token": "--primary"}
+    assert data["roles"]["primary"] == {"light": "#111111", "dark": None, "token": "--primary"}
+
+
+@pytest.mark.parametrize(
+    "at_rule",
+    ["@media (min-width: 768px)", "@supports (color: red)", "@media screen and (prefers-color-scheme: dark)"],
+)
+def test_a_declaration_under_an_unnamed_condition_is_not_read(tmp_path: Path, at_rule: str) -> None:
+    css = f"{at_rule} {{ :root {{ --primary: #222222; }} }}\n"
+    data = _read_text(tmp_path, "cond.css", css)
+
+    assert data["roles"] == {}
+    assert data["tokens"] == []
+
+
+def test_the_exact_dark_query_inside_a_layer_is_still_dark(tmp_path: Path) -> None:
+    css = (
+        "@layer base {\n  :root { --primary: #111111; }\n"
+        "  @media (prefers-color-scheme: dark) { :root { --primary: #222222; } }\n}\n"
+    )
+    data = _read_text(tmp_path, "layer.css", css)
+
+    assert data["roles"]["primary"] == {"light": "#111111", "dark": "#222222", "token": "--primary"}
+
+
+@pytest.mark.parametrize(
+    ("css", "light"),
+    [
+        (":root { --primary: #111111 !important; }\n:root { --primary: #222222; }\n", "#111111"),
+        (":root { --primary: #111111 !important; }\n:root { --primary: #222222 !important; }\n", "#222222"),
+        ("@layer base { :root { --primary: #222222; } }\n:root { --primary: #111111; }\n", "#111111"),
+        (":root { --primary: #111111 !important; }\n@layer base { :root { --primary: #222222 !important; } }\n", "#222222"),
+        ("@layer base { :root { --primary: #111111 !important; } }\n:root { --primary: #222222 !important; }\n", "#111111"),
+    ],
+)
+def test_importance_and_layers_decide_the_value(tmp_path: Path, css: str, light: str) -> None:
+    data = _read_text(tmp_path, "rank.css", css)
+
+    assert data["roles"]["primary"]["light"] == light
+
+
+@pytest.mark.parametrize(
+    ("css", "dark"),
+    [
+        (":root { --primary: #111111 !important; }\n.dark { --primary: #444444; }\n", "#111111"),
+        (".dark { --primary: #444444; }\n:root { --primary: #111111; }\n", "#444444"),
+        (
+            ":root { --primary: #111111 !important; }\n"
+            ".dark { --primary: #333333 !important; }\n.dark { --primary: #444444; }\n",
+            "#333333",
+        ),
+    ],
+)
+def test_importance_is_kept_per_mode(tmp_path: Path, css: str, dark: str) -> None:
+    data = _read_text(tmp_path, "modes.css", css)
+
+    assert data["roles"]["primary"] == {"light": "#111111", "dark": dark, "token": "--primary"}
+
+
+@pytest.mark.parametrize(
+    "dark_rule",
+    [":root.dark", ".dark", ':root[data-theme="dark"]', "@media (prefers-color-scheme: dark) { :root"],
+)
+def test_a_reference_reaches_the_dark_value_of_its_target(tmp_path: Path, dark_rule: str) -> None:
+    close = " }" if dark_rule.startswith("@media") else ""
+    css = (
+        ":root { --brand: #111111; --primary: var(--brand); }\n"
+        f"{dark_rule} {{ --brand: #222222; }}{close}\n"
+    )
+    data = _read_text(tmp_path, "chain.css", css)
+
+    assert data["roles"]["primary"] == {"light": "#111111", "dark": "#222222", "token": "--primary"}
+
+
+def test_a_reference_with_no_dark_target_has_no_dark_value(tmp_path: Path) -> None:
+    css = ":root { --brand: #111111; --primary: var(--brand); }\n.dark { --other: #222222; }\n"
+    data = _read_text(tmp_path, "nodark.css", css)
+
+    assert data["roles"]["primary"] == {"light": "#111111", "dark": None, "token": "--primary"}
+    assert _token(data, "--brand")["dark"] is None
+
+
+def test_a_reference_into_a_component_rule_is_skipped(tmp_path: Path) -> None:
+    css = ".button { --brand: #ffffff; }\n:root { --primary: var(--brand); }\n"
+    data = _read_text(tmp_path, "scope.css", css)
+
+    assert data["roles"] == {}
+    assert data["tokens"] == []
+    assert data["skipped"] == {"count": 1, "names": ["--primary"]}
 
 
 def test_a_dark_reference_falls_back_to_the_light_value_of_its_target(tmp_path: Path) -> None:
@@ -275,7 +367,7 @@ def test_a_long_prelude_makes_no_role(tmp_path: Path) -> None:
     data = _read_text(tmp_path, "long.css", f"{selector} {{ --primary: #111111; }}\n")
 
     assert data["roles"] == {}
-    assert _token(data, "--primary")["light"] == "#111111"
+    assert data["tokens"] == []
 
 
 @pytest.mark.parametrize(
@@ -307,8 +399,8 @@ def test_roles_come_only_from_root_theme_and_dark_rules(tmp_path: Path) -> None:
     css = ".btn { --primary: #ff0000; }\n:root { --primary: #0000ff; }\n"
     data = _read_text(tmp_path, "btn.css", css)
 
-    assert data["roles"]["primary"]["light"] == "#0000ff"
-    assert _token(data, "--primary")["light"] == "#ff0000"
+    assert data["roles"]["primary"] == {"light": "#0000ff", "dark": None, "token": "--primary"}
+    assert data["tokens"] == []
 
 
 COLOR_FORMS = {
