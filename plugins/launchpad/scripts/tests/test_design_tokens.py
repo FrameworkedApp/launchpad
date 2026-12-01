@@ -789,6 +789,26 @@ def test_hostile_inputs_end_inside_the_limit(tmp_path: Path, name: str) -> None:
         assert len(result.stdout) < 1000
 
 
+@pytest.mark.parametrize(
+    ("text", "line"),
+    [
+        ("[" * 65 + "]" * 65, PARSE_LINE),
+        ("[" * 64 + "]" * 64, FORMAT_LINE),
+        ('{"a": "' + "[{" * 70 + '"}', None),
+        ('{"a": "\\"' + "[" * 70 + '"}', None),
+    ],
+)
+def test_json_depth_is_checked_before_parsing(tmp_path: Path, text: str, line: str | None) -> None:
+    (tmp_path / "deep.tokens.json").write_text(text, encoding="utf-8")
+
+    result = _run("read", "--repo-root", str(tmp_path), "deep.tokens.json", root=tmp_path)
+
+    if line is not None:
+        _expect_failure(result, line)
+    else:
+        assert result.returncode == 0, result.stderr
+
+
 def test_many_references_to_one_large_value_end_inside_the_limit(tmp_path: Path) -> None:
     css = ":root{--big: var(" + " " * 450_000 + "x);" + "".join(f"--a{i}: var(--big);" for i in range(25_000)) + "}"
     (tmp_path / "alias.css").write_text(css, encoding="utf-8")

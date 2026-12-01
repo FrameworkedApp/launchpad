@@ -79,6 +79,9 @@ MAX_TOKENS = 500
 MAX_SKIPPED_NAMES = 20
 MAX_REFERENCE_DEPTH = 16
 MAX_NESTING = 32
+# JSON bracket depth, checked before parsing so no Python version's recursion
+# limit decides the outcome; deeper than any token path the reader accepts.
+MAX_JSON_DEPTH = 64
 MAX_VALUE_CHARS = 1000
 MAX_PRELUDE_CHARS = 2000
 MAX_CELL_CHARS = 200
@@ -478,7 +481,30 @@ def resolve(
     return None
 
 
+def _too_deep(text: str) -> bool:
+    depth, in_string, escaped = 0, False, False
+    for char in text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+        elif char == '"':
+            in_string = True
+        elif char in "[{":
+            depth += 1
+            if depth > MAX_JSON_DEPTH:
+                return True
+        elif char in "]}":
+            depth -= 1
+    return False
+
+
 def collect_dtcg(text: str) -> Collection:
+    if _too_deep(text):
+        raise Failure(PARSE_LINE)
     try:
         document = json.loads(text, parse_int=float)
     except (ValueError, RecursionError) as exc:
