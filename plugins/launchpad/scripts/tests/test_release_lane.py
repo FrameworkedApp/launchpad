@@ -61,6 +61,7 @@ class LaneRepo:
             **os.environ,
             "PATH": str(self.bin) + os.pathsep + os.environ["PATH"],
             "GH_TOKEN": "fixture-only",
+            "GITHUB_REPOSITORY": "fixture/launchpad",
             "LANE_REAL_GIT": real_git,
             "LANE_ORIGIN": str(self.origin),
             "LANE_CALLS": str(self.calls_file),
@@ -87,8 +88,12 @@ sys.exit(1 if os.environ.get("FAIL_LINT") in sys.argv[1:] else 0)
         gh.write_text(f"#!{sys.executable}\n" + '''import json, os, sys
 from pathlib import Path
 args = sys.argv[1:]
+logged = list(args)
+if args[:2] == ["release", "create"] and "--notes-file" in args:
+    index = args.index("--notes-file") + 1
+    logged[index] = Path(args[index]).read_text()
 with open(os.environ["LANE_CALLS"], "a") as log:
-    log.write(json.dumps(["gh", *args]) + "\\n")
+    log.write(json.dumps(["gh", *logged]) + "\\n")
 state = Path(os.environ["LANE_STATE"])
 def change_tag(phase):
     if os.environ.get("CHANGE_TAG_PHASE") == phase:
@@ -211,7 +216,7 @@ def test_p1_normal_release(lane):
     assert lane.git("ls-remote", "origin", "refs/tags/v2.5.0^{}").split()[0] == lane.initial
     assert lane.git("cat-file", "-t", "v2.5.0") == "tag"
     assert f"{lane.initial}\trefs/heads/stable" in lane.git("ls-remote", "origin", "refs/heads/stable")
-    assert lane.creates() == [["gh", "release", "create", "v2.5.0", "--verify-tag", "--title", "LaunchPad v2.5.0", "--notes-file", "docs/releases/v2.5.0.md"]]
+    assert lane.creates() == [["gh", "release", "create", "v2.5.0", "--verify-tag", "--title", "LaunchPad v2.5.0", "--notes-file", "# Release v2.5.0\n\nFixture notes.\n"]]
 
 
 @pytest.mark.parametrize("ahead", [False, True], ids=["P2", "P2b"])
@@ -492,11 +497,17 @@ def test_usage_error(lane):
     assert lane.calls("gh") == [] and lane.calls("lint") == []
 
 
-@pytest.mark.parametrize("name", ["café.md", "line\nbreak.md"])
-def test_shipped_path_quoting(lane, name):
+@pytest.mark.parametrize("name,shown", [
+    ("café.md", "commands/café.md"),
+    ("line\nbreak.md", "commands/line%0Abreak.md"),
+    ("100%.md", "commands/100%25.md"),
+])
+def test_shipped_path_quoting(lane, name, shown):
     lane.write("plugins/launchpad/commands/" + name, "fixture\n")
     lane.commit()
-    lane.unchanged("pr-guard", 1)
+    output = lane.unchanged("pr-guard", 1)
+    annotations = [line for line in output.splitlines() if line.startswith("::error::")]
+    assert len(annotations) == 1 and shown in annotations[0]
     assert lane.calls("lint") == []
 
 
@@ -533,27 +544,83 @@ def test_w3_no_expressions_in_run(name):
             assert "${{" not in step.get("run", "")
 
 
-@pytest.mark.parametrize("manifest,existing,title", [
-    ('{"version":"2.5.0"}', "", "Release v2.5.0 failed"),
-    ('{"version":"2.5.0"}', "42", "Release v2.5.0 failed"),
-    ('{"version":"2.5.0-rc1"}', "", "Release failed (version unreadable)"),
-    ('{"version":"02.4.1"}', "", "Release failed (version unreadable)"),
-    ('{"version":"2.04.1"}', "", "Release failed (version unreadable)"),
-    ('{"version":"2.4.01"}', "", "Release failed (version unreadable)"),
-    ('broken JSON', "", "Release failed (version unreadable)"),
-    (None, "", "Release failed (version unreadable)"),
+def release_notes(lane, text, files=()):
+    lane.write("docs/releases/v2.5.0.md", text)
+    for path in files:
+        lane.write(path, "fixture\n")
+    sha = lane.commit()
+    lane.git("push", "origin", "main")
+    lane.env.update(GITHUB_SHA=sha, RELEASE_SHA=sha)
+    return sha
+
+
+def test_release_body_links(lane):
+    release_notes(lane, "# Release v2.5.0\n\n[a](../../CHANGELOG.md)\n[b](../guides/x.md#y \"t\")\n"
+                  "![i](../img.png)\n[c](https://example.invalid/x)\n[d](#top)\n",
+                  ("CHANGELOG.md", "docs/guides/x.md", "docs/img.png"))
+    lane.unchanged("checks")
+    lane.run("publish")
+    base = "https://github.com/fixture/launchpad"
+    assert [call[-1] for call in lane.creates()] == [
+        f"# Release v2.5.0\n\n[a]({base}/blob/v2.5.0/CHANGELOG.md)\n"
+        f"[b]({base}/blob/v2.5.0/docs/guides/x.md#y \"t\")\n"
+        f"![i]({base}/raw/v2.5.0/docs/img.png)\n[c](https://example.invalid/x)\n[d](#top)\n"
+    ]
+
+
+def test_release_body_escape(lane):
+    release_notes(lane, "# Release v2.5.0\n\n[x](../../../x.md)\n")
+    assert "Release notes link ../../../x.md leaves the repository" in lane.unchanged("checks", 1)
+    assert "Release notes link ../../../x.md leaves the repository" in lane.unchanged("publish", 1)
+    release_notes(lane, "# Release v2.5.0\n\n[y](../plans/local-only.md)\n")
+    assert "Release notes link ../plans/local-only.md is not in the repository" in lane.unchanged("checks", 1)
+    release_notes(lane, "# Release v2.5.0\n\nFixture notes.\n")
+    lane.env.pop("GITHUB_REPOSITORY")
+    assert "GITHUB_REPOSITORY" in lane.unchanged("publish", 1)
+
+
+def test_plan_outputs_version_before_refusal(lane):
+    lane.version("2.4.0")
+    lane.commit()
+    lane.git("push", "origin", "main")
+    lane.git("checkout", "--detach", lane.initial)
+    lane.git("update-ref", "refs/remotes/origin/main", lane.initial)
+    output = lane.root / "output"
+    assert "rolled back" in lane.unchanged("plan", 1, GITHUB_OUTPUT=str(output))
+    assert output.read_text() == "version=2.5.0\ntag=v2.5.0\n"
+
+
+@pytest.mark.parametrize("name", ["release", "version-guard"])
+def test_w_strict_shell(name):
+    lines = (SCRIPT.parents[3] / ".github/workflows" / f"{name}.yml").read_text().splitlines()
+    blocks = [index for index, line in enumerate(lines) if line.strip() == "run: |"]
+    assert blocks
+    for index in blocks:
+        assert lines[index + 1].strip() == "set -euo pipefail", lines[index - 1]
+
+
+def test_w_report_reads_no_checkout():
+    import yaml
+
+    workflow = yaml.safe_load((SCRIPT.parents[3] / ".github/workflows/release.yml").read_text())
+    report = workflow["jobs"]["report"]
+    assert report["permissions"] == {"issues": "write"}
+    assert not any("uses" in step for step in report["steps"])
+    assert workflow["jobs"]["verify"]["steps"][0]["with"]["persist-credentials"] is False
+
+
+@pytest.mark.parametrize("tag,existing,title", [
+    ("v2.5.0", "", "Release v2.5.0 failed"),
+    ("v2.5.0", "42", "Release v2.5.0 failed"),
+    ("", "", "Release failed (version unreadable)"),
 ])
 @pytest.mark.parametrize("release_sha", ["b" * 40, ""])
-def test_report_failure_offline(tmp_path, manifest, existing, title, release_sha):
+def test_report_failure_offline(tmp_path, tag, existing, title, release_sha):
     import yaml
 
     root = SCRIPT.parents[3]
     workflow = yaml.safe_load((root / ".github/workflows/release.yml").read_text())
     script = workflow["jobs"]["report"]["steps"][-1]["run"]
-    if manifest is not None:
-        path = tmp_path / MANIFESTS[0]
-        path.parent.mkdir(parents=True)
-        path.write_text(manifest)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     gh = bin_dir / "gh"
@@ -577,6 +644,7 @@ with open(os.environ["REPORT_CALLS"], "a") as log:
         "PATH": str(bin_dir) + os.pathsep + os.environ["PATH"],
         "GH_TOKEN": "fixture-only",
         "REPO": "fixture/repository",
+        "TAG": tag,
         "EVENT_SHA": sha,
         "RELEASE_SHA": release_sha,
         "RUN_URL": "https://example.invalid/run/1",
@@ -599,6 +667,7 @@ with open(os.environ["REPORT_CALLS"], "a") as log:
         assert write["args"][:2] == ["issue", "create"]
         assert write["args"][write["args"].index("--title") + 1] == title
     assert workflow["jobs"]["report"]["steps"][-1]["env"]["RELEASE_SHA"] == "${{ needs.verify.outputs.sha }}"
+    assert workflow["jobs"]["report"]["steps"][-1]["env"]["TAG"] == "${{ needs.verify.outputs.tag }}"
     assert write["body"] == (f"Run: https://example.invalid/run/1\nCommit: {sha}\n"
                               f"Release commit: {release_sha or 'unresolved'}\n"
                               "verify: failure\npublish: skipped\n")
@@ -724,7 +793,7 @@ def test_release_older_than_first_hundred_is_found(lane, command):
 @pytest.mark.parametrize("env,reason", [
     ({"LS_TAGS_OUTPUT": "not-a-sha\trefs/tags/v2.6.0\n"}, "Remote tags are unreadable"),
     ({"LS_TAGS_OUTPUT": "a" * 40}, "Remote tags are unreadable"),
-    ({"FAIL_LS_TAGS": "1"}, "git ls-remote failed"),
+    ({"FAIL_LS_TAGS": "1"}, "git ls-remote --tags origin failed"),
 ])
 def test_publish_live_tag_read_refuses_without_writes(lane, env, reason):
     output = lane.unchanged("publish", 1, **env)
@@ -812,7 +881,7 @@ def test_publish_refuses_tag_changed_after_state_read(lane, phase, published, an
 @pytest.mark.parametrize("env,reason", [
     ({"TAG_RECHECK_OUTPUT": "not-a-sha\trefs/tags/v2.5.0"}, "unreadable"),
     ({"TAG_RECHECK_OUTPUT": ""}, "missing"),
-    ({"FAIL_TAG_RECHECK": "1"}, "failed"),
+    ({"FAIL_TAG_RECHECK": "1"}, "git ls-remote origin refs/tags/v2.5.0 'refs/tags/v2.5.0^{}' failed"),
 ])
 def test_publish_refuses_unreadable_tag_recheck(lane, env, reason):
     lane.tag(annotated=True)

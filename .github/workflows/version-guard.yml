@@ -31,6 +31,7 @@ jobs:
 
       - name: Install vendored deps
         run: |
+          set -euo pipefail
           PSUTIL_PIN=$(cat plugins/launchpad/scripts/_vendor/PSUTIL_VERSION)
           PYYAML_PIN=$(cat plugins/launchpad/scripts/_vendor/PYYAML_VERSION)
           python -m pip install --upgrade pip
