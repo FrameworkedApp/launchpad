@@ -70,7 +70,8 @@ def command(argv: list[str], root: Path | None = None) -> str:
     result = execute(argv, root)
     if result.returncode:
         # Do not echo subprocess diagnostics: authentication errors can contain
-        # credentials, and public workflow logs must not expose them.
+        # credentials, and public workflow logs must not expose them. The command
+        # line is echoed, so argv must never carry a secret or a notes body.
         raise Refusal(
             f"{shlex.join(argv)} failed. Repair access or repository state and retry."
         )
@@ -119,36 +120,40 @@ def note_link(target: str) -> tuple[str, str] | None:
     """Resolve a relative release notes link to its repository path and fragment."""
     if not target or URL_SCHEME.match(target) or target.startswith(("#", "/")):
         return None
-    path, mark, fragment = target.partition("#")
+    path = target.partition("#")[0]
     resolved = posixpath.normpath(f"{NOTES_DIR}/{path}")
     if resolved == ".." or resolved.startswith("../"):
         raise ValueError(
             f"Release notes link {target} leaves the repository. Fix the link."
         )
-    return resolved, mark + fragment
+    return resolved, target[len(path) :]
 
 
-def opens_image(text: str, end: int) -> bool:
-    depth = 0
-    for index in range(end - 1, -1, -1):
-        if text[index] == "]":
-            depth += 1
-        elif text[index] == "[":
-            if not depth:
-                return index > 0 and text[index - 1] == "!"
-            depth -= 1
-    return False
+def image_ends(text: str) -> set[int]:
+    """Return the index of each ']' that closes an image's '![' text, in one pass."""
+    opened: list[int] = []
+    ends = set()
+    for index, char in enumerate(text):
+        if char == "[":
+            opened.append(index)
+        elif char == "]" and opened:
+            start = opened.pop()
+            if start and text[start - 1] == "!":
+                ends.add(index)
+    return ends
 
 
 def release_body(text: str, repository: str, tag: str) -> str:
     """Pin relative links in release notes to the release tag."""
+    images = image_ends(text)
 
     def rewrite(match: re.Match[str]) -> str:
         link = note_link(match[1])
         if link is None:
             return match[0]
-        kind = "raw" if opens_image(text, match.start()) else "blob"
-        return f"](https://github.com/{repository}/{kind}/{tag}/{link[0]}{link[1]}"
+        path, suffix = link
+        kind = "raw" if match.start() in images else "blob"
+        return f"](https://github.com/{repository}/{kind}/{tag}/{path}{suffix}"
 
     return NOTE_LINK.sub(rewrite, text)
 
@@ -447,6 +452,23 @@ def publish(root: Path) -> int:
             raise Refusal(
                 "stable has diverged. The maintainer must repair stable before retrying."
             )
+    body = None
+    if state.release == "absent":
+        repository = os.environ.get("GITHUB_REPOSITORY")
+        if not repository:
+            raise Refusal(
+                "GITHUB_REPOSITORY is not set. Run publish from the release workflow."
+            )
+        try:
+            notes = (root / NOTES_DIR / f"{tag}.md").read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as exc:
+            raise Refusal(
+                f"Release notes {NOTES_DIR}/{tag}.md are unreadable. Restore them and retry."
+            ) from exc
+        try:
+            body = release_body(notes, repository, tag)
+        except ValueError as exc:
+            raise Refusal(str(exc)) from exc
     if state.tag is None:
         live_tags = []
         for line in git(root, "ls-remote", "--tags", "origin").splitlines():
@@ -458,20 +480,7 @@ def publish(root: Path) -> int:
         highest = higher_tag(version, live_tags)
         if tag not in live_tags and highest:
             raise Refusal(version_ceiling_message(version, highest))
-    body = None
-    if state.release == "absent":
-        repository = os.environ.get("GITHUB_REPOSITORY")
-        if not repository:
-            raise Refusal(
-                "GITHUB_REPOSITORY is not set. Run publish from the release workflow."
-            )
-        notes = (root / NOTES_DIR / f"{tag}.md").read_text(encoding="utf-8")
-        try:
-            body = release_body(notes, repository, tag)
-        except ValueError as exc:
-            raise Refusal(str(exc)) from exc
-    # All state rows have been validated before the first write.
-    if state.tag is None:
+        # All state rows have been validated before the first write.
         git(root, "tag", "-a", tag, "-m", f"LaunchPad {tag}", sha)
         git(root, "push", "origin", f"refs/tags/{tag}")
     if body is not None:

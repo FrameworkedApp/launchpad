@@ -556,7 +556,8 @@ def release_notes(lane, text, files=()):
 
 def test_release_body_links(lane):
     release_notes(lane, "# Release v2.5.0\n\n[a](../../CHANGELOG.md)\n[b](../guides/x.md#y \"t\")\n"
-                  "![i](../img.png)\n[c](https://example.invalid/x)\n[d](#top)\n",
+                  "![i](../img.png)\n[c](https://example.invalid/x)\n[d](#top)\n"
+                  "[![e](../img.png)](../../CHANGELOG.md)\n[f](/root.md)\n[g](mailto:x@example.invalid)\n",
                   ("CHANGELOG.md", "docs/guides/x.md", "docs/img.png"))
     lane.unchanged("checks")
     lane.run("publish")
@@ -565,6 +566,8 @@ def test_release_body_links(lane):
         f"# Release v2.5.0\n\n[a]({base}/blob/v2.5.0/CHANGELOG.md)\n"
         f"[b]({base}/blob/v2.5.0/docs/guides/x.md#y \"t\")\n"
         f"![i]({base}/raw/v2.5.0/docs/img.png)\n[c](https://example.invalid/x)\n[d](#top)\n"
+        f"[![e]({base}/raw/v2.5.0/docs/img.png)]({base}/blob/v2.5.0/CHANGELOG.md)\n"
+        "[f](/root.md)\n[g](mailto:x@example.invalid)\n"
     ]
 
 
@@ -577,6 +580,31 @@ def test_release_body_escape(lane):
     release_notes(lane, "# Release v2.5.0\n\nFixture notes.\n")
     lane.env.pop("GITHUB_REPOSITORY")
     assert "GITHUB_REPOSITORY" in lane.unchanged("publish", 1)
+
+
+def test_release_body_is_linear(lane):
+    import time
+
+    release_notes(lane, "# Release v2.5.0\n\n" + "](a)" * 20000 + "\n")
+    started = time.monotonic()
+    lane.run("publish")
+    assert time.monotonic() - started < 20
+    assert len(lane.creates()) == 1
+
+
+def test_publish_unreadable_notes(lane):
+    (lane.repo / "docs/releases/v2.5.0.md").unlink()
+    assert "Release notes docs/releases/v2.5.0.md are unreadable" in lane.unchanged("publish", 1)
+
+
+def test_publish_existing_release_needs_no_notes(lane):
+    lane.tag(annotated=True)
+    lane.release()
+    (lane.repo / "docs/releases/v2.5.0.md").unlink()
+    lane.env.pop("GITHUB_REPOSITORY")
+    lane.run("publish")
+    assert lane.git("ls-remote", "origin", "refs/heads/stable").split()[0] == lane.initial
+    assert not lane.creates()
 
 
 def test_plan_outputs_version_before_refusal(lane):
@@ -592,8 +620,10 @@ def test_plan_outputs_version_before_refusal(lane):
 
 @pytest.mark.parametrize("name", ["release", "version-guard"])
 def test_w_strict_shell(name):
+    import re
+
     lines = (SCRIPT.parents[3] / ".github/workflows" / f"{name}.yml").read_text().splitlines()
-    blocks = [index for index, line in enumerate(lines) if line.strip() == "run: |"]
+    blocks = [index for index, line in enumerate(lines) if re.fullmatch(r"\s*run:\s*[|>][-+]?\s*", line)]
     assert blocks
     for index in blocks:
         assert lines[index + 1].strip() == "set -euo pipefail", lines[index - 1]
