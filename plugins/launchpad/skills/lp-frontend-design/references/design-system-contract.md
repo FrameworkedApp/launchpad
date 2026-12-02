@@ -44,9 +44,9 @@ Elevation, motion, the license register, brand colors beyond the roles, and logo
 ## Names read without asking
 
 - Design Tokens Community Group format: `role.light.<key>`, `role.dark.<key>`, or `role.<key>`.
-- CSS: among properties declared under `:root`, `html`, an `@theme` block or a dark rule, the first of `--role-<key>`, `--<key>`, `--color-<key>` that exists.
-- A CSS declaration is dark in exactly three forms: a selector of its rule holds the class `.dark`; or the attribute `data-theme` equal to `dark` (as in `:root[data-theme="dark"]`); or the rule is inside `@media (prefers-color-scheme: dark)`.
-- Declarations inside any other at-rule, except `@layer` and `@theme`, are not read. Between two declarations of a property, `!important` and cascade layers decide, then the later one; between a light and a dark declaration of equal rank, the dark one. A `var()` reference resolves only to properties read under these rules, and in dark to its target's dark value when the target has one.
+- CSS: among properties declared on the root element, the first of `--role-<key>`, `--<key>`, `--color-<key>` that exists. A rule is on the root element when one of its selectors is a single compound selector holding `:root` or `html`, or holding only the class `.dark` or the attribute `data-theme` equal to `dark`; an `@theme` block is too. A selector with a combinator, a pseudo-element, a functional pseudo-class other than `:not()`, or any other class, id or element is not read, and neither is a style rule nested in another.
+- A CSS declaration is dark in exactly three forms: its selector holds the class `.dark`; or the attribute `data-theme` equal to `dark` (as in `:root[data-theme="dark"]`); or the rule is inside `@media (prefers-color-scheme: dark)`. The class and the attribute are read as set on the root element.
+- Declarations inside any other at-rule, except `@layer` and `@theme`, are not read. A property's value in each mode is the one the cascade picks on the root element: `!important`, then layer order (an `@theme` block counts as Tailwind's first layer, `theme`), then specificity, then the later declaration. A `var()` reference resolves on the root element: only to properties read under these rules, and in dark to its target's dark value when the target has one.
 - A source with one mode fills `Value`. Every other token is listed for the user to place: a typical theme file matches a few roles by name and the rest by proposal.
 
 ## Recorded values

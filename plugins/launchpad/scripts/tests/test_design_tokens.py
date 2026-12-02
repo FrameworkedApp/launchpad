@@ -284,6 +284,21 @@ def test_the_exact_dark_query_inside_a_layer_is_still_dark(tmp_path: Path) -> No
         ("@layer base { :root { --primary: #222222; } }\n:root { --primary: #111111; }\n", "#111111"),
         (":root { --primary: #111111 !important; }\n@layer base { :root { --primary: #222222 !important; } }\n", "#222222"),
         ("@layer base { :root { --primary: #111111 !important; } }\n:root { --primary: #222222 !important; }\n", "#111111"),
+        # Declared layer order decides, not where each block appears.
+        ("@layer a, b;\n@layer b { :root { --primary: #111111; } }\n@layer a { :root { --primary: #222222; } }\n", "#111111"),
+        ("@layer a, b;\n@layer a { :root { --primary: #111111 !important; } }\n@layer b { :root { --primary: #222222 !important; } }\n", "#111111"),
+        ("@layer a { :root { --primary: #222222; } }\n@layer b { :root { --primary: #111111; } }\n@layer a { :root { --primary: #333333; } }\n", "#111111"),
+        # Within a layer, its own declarations come after its nested layers.
+        ("@layer a { :root { --primary: #111111; } @layer inner { :root { --primary: #222222; } } }\n", "#111111"),
+        ("@layer a.inner { :root { --primary: #222222; } }\n@layer a { :root { --primary: #111111; } }\n", "#111111"),
+        # Specificity: :root beats html in either order.
+        (":root { --primary: #111111; }\nhtml { --primary: #222222; }\n", "#111111"),
+        # Tailwind places @theme in its first layer, below an unlayered :root.
+        (":root { --primary: #111111; }\n@theme { --primary: #222222; }\n", "#111111"),
+        ("@layer base { :root { --primary: #111111; } }\n@theme { --primary: #222222; }\n", "#111111"),
+        # `! important` with space is still important.
+        (":root { --primary: #111111 ! important; }\n:root { --primary: #222222; }\n", "#111111"),
+        (":root { --primary: #111111 !IMPORTANT; }\n:root { --primary: #222222; }\n", "#111111"),
     ],
 )
 def test_importance_and_layers_decide_the_value(tmp_path: Path, css: str, light: str) -> None:
@@ -292,11 +307,82 @@ def test_importance_and_layers_decide_the_value(tmp_path: Path, css: str, light:
     assert data["roles"]["primary"]["light"] == light
 
 
+def test_a_selector_list_sets_each_mode_it_names(tmp_path: Path) -> None:
+    data = _read_text(tmp_path, "list.css", ":root, .dark { --primary: #ffffff; }\n")
+
+    assert data["roles"]["primary"] == {"light": "#ffffff", "dark": "#ffffff", "token": "--primary"}
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        ':root[title=".dark"]',
+        ":root:not(.dark)",
+        ":root:not([data-theme=\"dark\"])",
+        'html[data-x=".dark"]',
+    ],
+)
+def test_a_dark_marker_counts_only_as_a_selector(tmp_path: Path, rule: str) -> None:
+    data = _read_text(tmp_path, "marker.css", f"{rule} {{ --primary: #111111; }}\n")
+
+    assert data["roles"]["primary"] == {"light": "#111111", "dark": None, "token": "--primary"}
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "@media (prefers-color-scheme: dark) { .card",
+        "@media (prefers-color-scheme: dark) { :root .card",
+        ".dark .card",
+        ".dark > .card",
+        ".card.dark",
+        "#app.dark",
+        ":root { .dark",
+        ":root:is(.dark)",
+        ":root::before",
+    ],
+)
+def test_a_rule_off_the_root_element_is_not_read(tmp_path: Path, rule: str) -> None:
+    closing = "}" * (rule.count("{") + 1)
+    css = f":root {{ --primary: #111111; }}\n{rule} {{ --primary: #ff0000; {closing}\n"
+    data = _read_text(tmp_path, "scope.css", css)
+
+    assert data["roles"]["primary"] == {"light": "#111111", "dark": None, "token": "--primary"}
+
+
+def test_a_dark_query_without_a_space_is_dark(tmp_path: Path) -> None:
+    css = ":root { --primary: #111111; }\n@media(prefers-color-scheme:dark) { :root { --primary: #eeeeee; } }\n"
+    data = _read_text(tmp_path, "tight.css", css)
+
+    assert data["roles"]["primary"] == {"light": "#111111", "dark": "#eeeeee", "token": "--primary"}
+
+
+@pytest.mark.skipif(os.open not in os.supports_dir_fd, reason="needs dir_fd opens")
+def test_a_directory_swapped_for_a_link_after_the_check_is_refused(tmp_path: Path) -> None:
+    module = _load_script()
+    repo = tmp_path / "repo"
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "tokens.css").write_text(":root { --primary: #111111; }\n", encoding="utf-8")
+    repo.mkdir()
+    (repo / "styles").symlink_to(outside, target_is_directory=True)
+    root = os.path.realpath(repo)
+
+    # The path as it looked when the containment check ran, now through a link.
+    with pytest.raises(module.Failure) as refused:
+        module.read_bytes(root, os.path.join(root, "styles", "tokens.css"))
+    assert refused.value.line == PATH_LINE
+
+
 @pytest.mark.parametrize(
     ("css", "dark"),
     [
         (":root { --primary: #111111 !important; }\n.dark { --primary: #444444; }\n", "#111111"),
-        (".dark { --primary: #444444; }\n:root { --primary: #111111; }\n", "#444444"),
+        # Same importance, layer and specificity: the later declaration wins.
+        (".dark { --primary: #444444; }\n:root { --primary: #111111; }\n", "#111111"),
+        (":root { --primary: #111111; }\n.dark { --primary: #444444; }\n", "#444444"),
+        # :root.dark is more specific than :root, wherever it appears.
+        (":root.dark { --primary: #444444; }\n:root { --primary: #111111; }\n", "#444444"),
         (
             ":root { --primary: #111111 !important; }\n"
             ".dark { --primary: #333333 !important; }\n.dark { --primary: #444444; }\n",
@@ -389,7 +475,7 @@ def test_css_that_cannot_be_parsed(tmp_path: Path, css: str) -> None:
 
 
 def test_css_nesting_at_the_limit_is_read(tmp_path: Path) -> None:
-    css = "a {" * 31 + " :root { --primary: #111111; } " + "}" * 31
+    css = "@layer a {" * 31 + " :root { --primary: #111111; } " + "}" * 31
     css += "\n:root { --b: calc" + "(" * 32 + "1" + ")" * 32 + "; }\n"
 
     assert _read_text(tmp_path, "deep.css", css)["roles"]["primary"]["light"] == "#111111"
@@ -485,7 +571,7 @@ def test_imports_and_urls_are_never_opened(tmp_path: Path) -> None:
         "opened = []\n"
         "def hook(event, args):\n"
         "    if event == 'open' and isinstance(args[0], str):\n"
-        "        opened.append(os.path.realpath(args[0]))\n"
+        "        opened.append(args[0])\n"
         "sys.addaudithook(hook)\n"
         f"sys.argv = [{str(SCRIPT)!r}, 'read', '--repo-root', {root!r}, 'imports.css']\n"
         "code = 0\n"
@@ -493,7 +579,9 @@ def test_imports_and_urls_are_never_opened(tmp_path: Path) -> None:
         f"    runpy.run_path({str(SCRIPT)!r}, run_name='__main__')\n"
         "except SystemExit as exc:\n"
         "    code = exc.code or 0\n"
-        f"inside = [p for p in opened if p.startswith({root!r} + os.sep)]\n"
+        # A file opened relative to a directory descriptor shows a bare name.
+        f"inside = [os.path.basename(p) for p in opened if not os.path.isabs(p)"
+        f" or os.path.realpath(p).startswith({root!r} + os.sep)]\n"
         "sys.stderr.write(json.dumps({'code': code, 'opened': inside}))\n"
     )
     result = subprocess.run(
@@ -506,7 +594,7 @@ def test_imports_and_urls_are_never_opened(tmp_path: Path) -> None:
     report = json.loads(result.stderr)
 
     assert report["code"] == 0
-    assert report["opened"] == [os.path.join(root, "imports.css")]
+    assert report["opened"] == ["imports.css"]
     assert json.loads(result.stdout)["roles"]["primary"]["light"] == "#111111"
 
 
@@ -757,6 +845,18 @@ def _pad(text: str, filler: str = " ") -> str:
     return text + filler * (HOSTILE_SIZE - len(text))
 
 
+def _repeat(unit: str) -> str:
+    return _pad(unit * (HOSTILE_SIZE // len(unit)))
+
+
+def _layer_names() -> str:
+    names, size = [], len("@layer ;")
+    while size + len(f"l{len(names)},") < HOSTILE_SIZE:
+        names.append(f"l{len(names)}")
+        size += len(names[-1]) + 1
+    return _pad("@layer " + ",".join(names) + ";")
+
+
 def _digits(prefix: str, suffix: str) -> str:
     return prefix + "1" * (HOSTILE_SIZE - len(prefix) - len(suffix)) + suffix
 
@@ -771,6 +871,10 @@ HOSTILE_INPUTS = {
     "digits.css": (_digits(":root { --a: ", "!; }"), None),
     "digits.tokens.json": (_digits('{"a": {"$value": "', '!"}}'), None),
     "number.tokens.json": (_digits('{"a": {"$type": "number", "$value": "', '!"}}'), None),
+    "layer-names.css": (_layer_names(), None),
+    "anonymous-layers.css": (_repeat("@layer{}"), None),
+    "not-chains.css": (_repeat(":root" + ":not(.a)" * 240 + "{--x:1}\n"), None),
+    "selector-lists.css": (_repeat(":root" + ", .dark" * 330 + "{--x:1}\n"), None),
 }
 
 

@@ -273,3 +273,18 @@ def test_first_draft_imports_only_existing_files_other_than_the_stylesheet() -> 
 
     for reason in ("(skipped, missing)", "(skipped, same file)", "(skipped, import cycle)"):
         assert load_rule < step.find(reason) < question, reason
+
+
+def test_first_draft_writes_a_token_only_when_the_app_loads_it() -> None:
+    step = _between(_text(_PLAN), "### Step 2a:", "### Step 2b:")
+    build_ui = step[step.find("Build UI components") :]
+
+    assert "only when a file the stylesheet imports, or the stylesheet itself, declares `--name`" in build_ui
+    assert "including every value from a file the load rule did not add, write the value from the design system's tables" in build_ui
+
+
+def test_polish_replaces_a_color_only_with_a_token_the_app_loads() -> None:
+    text = _text(_POLISH)
+
+    assert "replace the value with `var(--name)` only when the app's stylesheet, or a CSS file it imports, declares `--name`" in text
+    assert "report every other finding in one line as unresolved" in text

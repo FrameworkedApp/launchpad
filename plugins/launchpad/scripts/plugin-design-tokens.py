@@ -33,6 +33,10 @@ import sys
 from dataclasses import dataclass, field, replace
 from typing import Literal
 
+Specificity = tuple[int, int, int]
+# (important, layer order, specificity, source order): the larger one wins.
+Key = tuple[int, tuple[int, ...], Specificity, int]
+
 CONTRACT_VERSION = 1
 
 ROLE_KEYS = (
@@ -102,8 +106,21 @@ CELL_COLOR = re.compile(
     r"#[0-9A-Fa-f]{3,8}(?![0-9A-Za-z])|(?:rgba?|hsla?|oklch)\([^()]{0,120}\)",
     re.IGNORECASE,
 )
-ROOT_SELECTOR = re.compile(r"(?::root|html)(?:[.:\[][^\s>+~]*)?")
-DARK_CLASS = re.compile(r"\.dark(?![\w-])")
+# One simple selector, matched against lowercased text; the two runs around a
+# quoted attribute value cannot overlap, so a failed match is linear.
+SIMPLE_SELECTOR = re.compile(
+    r"(?P<type>\*|[a-z][a-z0-9-]*)"
+    r"|\.(?P<cls>-?[a-z_][a-z0-9_-]*)"
+    r"|#(?P<id>-?[a-z_][a-z0-9_-]*)"
+    r"|(?P<attr>\[[^\]\"']*(?:(?:\"[^\"]*\"|'[^']*')[^\]\"']*)?\])"
+    r"|:(?P<pseudo>[a-z-]+)(?:\((?P<inner>[^()]*)\))?"
+)
+AT_RULE = re.compile(r"@([A-Za-z-]+)(.*)", re.DOTALL)
+LAYER_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*(?:\.[A-Za-z_][A-Za-z0-9_-]*)*")
+IMPORTANT = re.compile(r"!\s*important\s*$", re.IGNORECASE)
+DARK_QUERY = "(prefers-color-scheme:dark)"
+# Ranks declarations made directly in a layer after the layers nested in it.
+LAST = 1 << 30
 DARK_ATTRIBUTE = re.compile(r"\[\s*data-theme\s*=\s*(?:\"dark\"|'dark'|dark)\s*\]")
 NOT_FONT_WORDS = ("size", "weight", "leading", "tracking", "spacing", "height", "style")
 
@@ -158,12 +175,37 @@ def resolve_path(root_arg: str, given: str) -> tuple[str, str]:
     return full, rel
 
 
-def read_bytes(full: str) -> bytes:
+def _open_inside(root: str, full: str, flags: int) -> int:
+    """Open full by walking down from root, refusing a symlink at every step.
+
+    The containment check in resolve_path cannot see a directory swapped for a
+    symlink after it ran; opening each component relative to its parent's
+    descriptor, without following links, keeps the open inside root.
+    """
+    no_follow = getattr(os, "O_NOFOLLOW", 0)
+    directory_flag = getattr(os, "O_DIRECTORY", 0)
+    if os.open not in os.supports_dir_fd or not (no_follow and directory_flag):
+        return os.open(full, flags)
+    parts = os.path.relpath(full, root).split(os.sep)
+    directory = os.open(root, os.O_RDONLY | directory_flag)
+    try:
+        for part in parts[:-1]:
+            child = os.open(
+                part, os.O_RDONLY | directory_flag | no_follow, dir_fd=directory
+            )
+            os.close(directory)
+            directory = child
+        return os.open(parts[-1], flags, dir_fd=directory)
+    finally:
+        os.close(directory)
+
+
+def read_bytes(root: str, full: str) -> bytes:
     flags = os.O_RDONLY
     for name in ("O_NONBLOCK", "O_NOFOLLOW", "O_BINARY"):
         flags |= getattr(os, name, 0)
     try:
-        fd = os.open(full, flags)
+        fd = _open_inside(root, full, flags)
     except OSError as exc:
         raise Failure(PATH_LINE) from exc
     if not stat.S_ISREG(os.fstat(fd).st_mode):
@@ -433,9 +475,9 @@ class Entry:
     declared: str | None = None
     light: object = None
     dark: object = None
-    # Cascade rank of the declaration that set each value (CSS only).
-    light_rank: int = 0
-    dark_rank: int = 0
+    # Cascade key of the declaration that set each value (CSS only).
+    light_key: Key | None = None
+    dark_key: Key | None = None
     # (type, light value, dark value) once read; None when unreadable.
     typed: tuple[str, str | None, str | None] | None = None
     used: bool = False
@@ -446,6 +488,11 @@ class Collection:
     order: list[Entry] = field(default_factory=list)
     by_name: dict[str, Entry] = field(default_factory=dict)
     dropped: int = 0
+    # CSS only: each layer's index among its siblings, how many children each
+    # layer has, and a declaration count.
+    layers: dict[tuple[str, ...], int] = field(default_factory=dict)
+    children: dict[tuple[str, ...], int] = field(default_factory=dict)
+    declarations: int = 0
 
 
 def resolve(
@@ -554,51 +601,149 @@ def _split_selectors(prelude: str) -> list[str]:
     return selectors
 
 
-def _without_not(selector: str) -> str:
-    out, depth, index = [], 0, 0
+def _compound(
+    selector: str, inner: bool = False
+) -> tuple[bool, bool, Specificity] | None:
+    """One compound selector as (root, dark, specificity); None when it is not read.
+
+    A combinator, a pseudo-element or a functional pseudo-class other than
+    :not() makes the selector unread, and so does one that is neither on the
+    root element nor only a dark class or attribute.
+    """
+    root = dark = other = False
+    ids = classes = types = 0
+    index = 0
     while index < len(selector):
-        if depth == 0 and selector.startswith(":not(", index):
-            depth, index = 1, index + 5
-            continue
-        char = selector[index]
-        if depth:
-            depth += 1 if char == "(" else -1 if char == ")" else 0
+        match = SIMPLE_SELECTOR.match(selector, index)
+        if match is None:
+            return None
+        index = match.end()
+        if match.group("type"):
+            if match.start() != 0:
+                return None
+            if match.group("type") == "html":
+                root, types = True, types + 1
+            elif match.group("type") != "*":
+                return None
+        elif match.group("id"):
+            ids, other = ids + 1, True
+        elif match.group("attr"):
+            classes += 1
+            if DARK_ATTRIBUTE.fullmatch(match.group(0)):
+                dark = True
+            else:
+                other = True
+        elif match.group("cls"):
+            classes += 1
+            if match.group("cls") == "dark":
+                dark = True
+            else:
+                other = True
+        elif match.group("inner") is not None:
+            argument = _compound(match.group("inner").strip(), inner=True)
+            if match.group("pseudo") != "not" or argument is None:
+                return None
+            ids += argument[2][0]
+            classes += argument[2][1]
+            types += argument[2][2]
         else:
-            out.append(char)
-        index += 1
-    return "".join(out)
+            classes += 1
+            if match.group("pseudo") == "root":
+                root = True
+            else:
+                other = True
+    if not inner and not root and (other or not dark):
+        return None
+    if inner and index == 0:
+        return None
+    return root, dark, (ids, classes, types)
+
+
+def _targets(prelude: str, dark_media: bool) -> tuple[tuple[bool, Specificity], ...]:
+    """The modes a style rule sets on the root element, each with its specificity."""
+    best: dict[bool, Specificity] = {}
+    for selector in _split_selectors(prelude.lower()):
+        parsed = _compound(selector)
+        if parsed is None:
+            continue
+        dark = parsed[1] or dark_media
+        if dark not in best or parsed[2] > best[dark]:
+            best[dark] = parsed[2]
+    return tuple(best.items())
 
 
 @dataclass(frozen=True)
 class Frame:
-    theme: bool = False
-    dark: bool = False
-    root: bool = False
-    layered: bool = False
+    # Inside a style rule; a style rule nested in another is not read.
+    style: bool = False
+    # (dark, specificity) for each mode the declarations here apply to.
+    targets: tuple[tuple[bool, Specificity], ...] = ()
+    dark_media: bool = False
+    # The enclosing cascade layer by name and by index; None when unlayered.
+    layer_names: tuple[str, ...] = ()
+    layer: tuple[int, ...] | None = None
     # Inside an at-rule whose condition the contract does not name: not read.
     conditional: bool = False
 
 
-def _frame(prelude: str, parent: Frame) -> Frame:
+def _layer(collection: Collection, parent: Frame, name: str) -> Frame:
+    """Enter a layer, giving it the next index among its siblings on first sight."""
+    names, path = parent.layer_names, parent.layer or ()
+    parts = name.split(".") if name else [f"\0{len(collection.layers)}"]
+    for part in parts:
+        names = (*names, part)
+        if names not in collection.layers:
+            index = collection.children.get(names[:-1], 0)
+            collection.children[names[:-1]] = index + 1
+            collection.layers[names] = index
+        path = (*path, collection.layers[names])
+    return replace(parent, layer_names=names, layer=path)
+
+
+def _frame(collection: Collection, prelude: str, parent: Frame) -> Frame:
     if len(prelude) > MAX_PRELUDE_CHARS:
-        return replace(parent, root=False)
-    if prelude.startswith("@"):
-        keyword = prelude.split(None, 1)[0].lower()
-        if keyword == "@theme":
-            return replace(parent, theme=True)
-        if keyword == "@layer":
-            return replace(parent, layered=True)
-        query = re.sub(r"\s+", "", prelude[6:]).lower()
-        if keyword == "@media" and query == "(prefers-color-scheme:dark)":
-            return replace(parent, dark=True)
-        return replace(parent, conditional=True)
-    selectors = _split_selectors(prelude)
-    root = any(ROOT_SELECTOR.fullmatch(selector.lower()) for selector in selectors)
-    dark = parent.dark or any(
-        DARK_CLASS.search(_without_not(s)) or DARK_ATTRIBUTE.search(_without_not(s))
-        for s in selectors
-    )
-    return replace(parent, dark=dark, root=root)
+        return replace(parent, style=True, targets=())
+    at_rule = AT_RULE.fullmatch(prelude)
+    if at_rule is None:
+        if parent.style:
+            return replace(parent, targets=())
+        return replace(parent, style=True, targets=_targets(prelude, parent.dark_media))
+    keyword, rest = at_rule.group(1).lower(), at_rule.group(2).strip()
+    if keyword == "theme" and not parent.style:
+        # Tailwind writes @theme variables on :root, in its first layer, theme.
+        if parent.layer is None and ("theme",) not in collection.layers:
+            collection.layers[("theme",)] = -1
+        frame = _layer(collection, parent, "theme") if parent.layer is None else parent
+        return replace(frame, targets=((parent.dark_media, (0, 1, 0)),))
+    if keyword == "layer" and (not rest or LAYER_NAME.fullmatch(rest)):
+        return _layer(collection, parent, rest)
+    if keyword == "media" and re.sub(r"\s+", "", rest).lower() == DARK_QUERY:
+        targets = tuple((True, specificity) for _, specificity in parent.targets)
+        return replace(parent, dark_media=True, targets=targets)
+    return replace(parent, conditional=True)
+
+
+def _key(
+    important: bool, layer: tuple[int, ...] | None, specificity: Specificity, order: int
+) -> Key:
+    """Cascade order: importance, then layer (reversed when important), specificity, source order."""
+    if layer is None:
+        layer_key: tuple[int, ...] = (0,) if important else (1,)
+    else:
+        # Declarations directly in a layer come after its nested layers.
+        path = (*layer, LAST)
+        layer_key = (1, *(-i for i in path)) if important else (0, *path)
+    return (int(important), layer_key, specificity, order)
+
+
+def _statement(collection: Collection, frame: Frame, statement: str) -> None:
+    """`@layer a, b;` fixes the order of layers before their blocks appear."""
+    at_rule = AT_RULE.fullmatch(statement)
+    if at_rule is None or at_rule.group(1).lower() != "layer" or frame.conditional:
+        return
+    for name in at_rule.group(2).split(","):
+        if LAYER_NAME.fullmatch(name.strip()):
+            _layer(collection, frame, name.strip())
 
 
 def _record(collection: Collection, frame: Frame, declaration: str) -> None:
@@ -609,24 +754,26 @@ def _record(collection: Collection, frame: Frame, declaration: str) -> None:
     if not colon or not NAME_PATTERN.fullmatch(name):
         collection.dropped += 1
         return
-    if frame.conditional or not (frame.theme or frame.dark or frame.root):
+    if frame.conditional or not frame.targets:
         return
     value = value.strip()
-    important = value.lower().endswith("!important")
-    if important:
-        value = value[: -len("!important")].strip()
-    # Cascade origin order: layered normal < unlayered normal < unlayered
-    # important < layered important; within a rank the later one wins.
-    rank = (3 if frame.layered else 2) if important else (0 if frame.layered else 1)
+    important_match = IMPORTANT.search(value)
+    if important_match:
+        value = value[: important_match.start()].strip()
     entry = collection.by_name.get(name)
     if entry is None:
         entry = collection.by_name[name] = Entry(name=name)
         collection.order.append(entry)
-    if frame.dark:
-        if entry.dark is None or rank >= entry.dark_rank:
-            entry.dark, entry.dark_rank = value, rank
-    elif entry.light is None or rank >= entry.light_rank:
-        entry.light, entry.light_rank = value, rank
+    collection.declarations += 1
+    for dark, specificity in frame.targets:
+        key = _key(
+            bool(important_match), frame.layer, specificity, collection.declarations
+        )
+        if dark:
+            if entry.dark_key is None or key > entry.dark_key:
+                entry.dark, entry.dark_key = value, key
+        elif entry.light_key is None or key > entry.light_key:
+            entry.light, entry.light_key = value, key
 
 
 def collect_css(text: str) -> Collection:
@@ -671,10 +818,16 @@ def collect_css(text: str) -> Collection:
             buffer = []
             if len(frames) >= MAX_NESTING:
                 raise Failure(PARSE_LINE)
-            frames.append(_frame(prelude, frames[-1] if frames else Frame()))
+            frames.append(
+                _frame(collection, prelude, frames[-1] if frames else Frame())
+            )
         elif char in ";}":
-            if frames:
-                _record(collection, frames[-1], "".join(buffer).strip())
+            statement = "".join(buffer).strip()
+            frame = frames[-1] if frames else Frame()
+            if statement.startswith("@"):
+                _statement(collection, frame, statement)
+            elif frames:
+                _record(collection, frame, statement)
             buffer = []
             if char == "}":
                 if not frames:
@@ -686,8 +839,12 @@ def collect_css(text: str) -> Collection:
     if frames or parens:
         raise Failure(PARSE_LINE)
     for entry in collection.order:
-        # A light declaration applies in dark too and wins there on a higher rank.
-        if entry.dark is not None and entry.light_rank > entry.dark_rank:
+        # A light declaration applies in dark too, and wins there when it ranks higher.
+        if (
+            entry.dark_key is not None
+            and entry.light_key is not None
+            and entry.light_key > entry.dark_key
+        ):
             entry.dark = entry.light
     return collection
 
@@ -948,7 +1105,7 @@ def run(argv: list[str]) -> str:
     suffix = os.path.splitext(rel)[1].lower()
     if suffix not in suffixes or os.path.splitext(full)[1].lower() != suffix:
         raise Failure(FORMAT_LINE)
-    text = decode(read_bytes(full))
+    text = decode(read_bytes(os.path.realpath(root), full))
     if command == "read":
         return json.dumps(read_tokens(text, rel), indent=2) + "\n"
     return contrast_section(text)
