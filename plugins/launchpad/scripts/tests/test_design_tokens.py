@@ -211,7 +211,7 @@ def test_theme_shaped_css_matches_roles_by_name(tmp_path: Path) -> None:
         ('.dark, [data-theme="dark"]', "#111111", "#222222"),
         (".sidebar-dark", "#111111", None),
         ('[data-theme="dark-blue"]', "#111111", None),
-        (":root:not(.dark)", "#222222", None),
+        (":root:not(.dark)", "#222222", "#111111"),
     ],
 )
 def test_dark_rule_forms(tmp_path: Path, selector: str, light: str, dark: str | None) -> None:
@@ -314,6 +314,36 @@ def test_layers_nest_no_deeper_than_rules(tmp_path: Path) -> None:
     nested = "@layer a {" * 31 + "@layer b.c; " + "}" * 31 + "\n"
     (tmp_path / "nested.css").write_text(nested, encoding="utf-8")
     _expect_failure(_run("read", "--repo-root", str(tmp_path), "nested.css", root=tmp_path), PARSE_LINE)
+
+
+@pytest.mark.parametrize(
+    ("css", "light", "dark"),
+    [
+        (
+            ":root { --primary: #111111; }\n:root:not(.dark) { --primary: #222222; }\n"
+            ".dark { --primary: #333333; }\n",
+            "#222222",
+            "#333333",
+        ),
+        (
+            ":root { --primary: #111111; }\n:root:not(.dark) { --primary: #222222; }\n",
+            "#222222",
+            "#111111",
+        ),
+        (
+            ':root:not([data-theme="dark"]) { --primary: #222222; }\n'
+            '[data-theme="dark"] { --primary: #333333; }\n',
+            "#222222",
+            "#333333",
+        ),
+    ],
+)
+def test_a_rule_that_excludes_dark_applies_in_light_only(
+    tmp_path: Path, css: str, light: str, dark: str
+) -> None:
+    data = _read_text(tmp_path, "light-only.css", css)
+
+    assert data["roles"]["primary"] == {"light": light, "dark": dark, "token": "--primary"}
 
 
 def test_a_selector_list_sets_each_mode_it_names(tmp_path: Path) -> None:

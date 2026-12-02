@@ -34,6 +34,9 @@ from dataclasses import dataclass, field, replace
 from typing import Literal
 
 Specificity = tuple[int, int, int]
+# The modes a CSS declaration applies in: light only (its selector excludes
+# the dark marker), both, or dark only.
+Mode = Literal["light", "both", "dark"]
 # (important, layer order, specificity, source order): the larger one wins.
 Key = tuple[int, tuple[int, ...], Specificity, int]
 
@@ -475,9 +478,12 @@ class Entry:
     declared: str | None = None
     light: object = None
     dark: object = None
-    # Cascade key of the declaration that set each value (CSS only).
+    # Cascade key of the declaration that set each value (CSS only); shared is
+    # the light declaration that also applies in dark.
     light_key: Key | None = None
     dark_key: Key | None = None
+    shared: object = None
+    shared_key: Key | None = None
     # (type, light value, dark value) once read; None when unreadable.
     typed: tuple[str, str | None, str | None] | None = None
     used: bool = False
@@ -603,14 +609,14 @@ def _split_selectors(prelude: str) -> list[str]:
 
 def _compound(
     selector: str, inner: bool = False
-) -> tuple[bool, bool, Specificity] | None:
-    """One compound selector as (root, dark, specificity); None when it is not read.
+) -> tuple[bool, bool, bool, Specificity] | None:
+    """One compound selector as (root, dark, excludes dark, specificity); None when it is not read.
 
     A combinator, a pseudo-element or a functional pseudo-class other than
     :not() makes the selector unread, and so does one that is neither on the
     root element nor only a dark class or attribute.
     """
-    root = dark = other = False
+    root = dark = excludes_dark = other = False
     ids = classes = types = 0
     index = 0
     while index < len(selector):
@@ -643,9 +649,10 @@ def _compound(
             argument = _compound(match.group("inner").strip(), inner=True)
             if match.group("pseudo") != "not" or argument is None:
                 return None
-            ids += argument[2][0]
-            classes += argument[2][1]
-            types += argument[2][2]
+            excludes_dark = excludes_dark or argument[1]
+            ids += argument[3][0]
+            classes += argument[3][1]
+            types += argument[3][2]
         else:
             classes += 1
             if match.group("pseudo") == "root":
@@ -656,19 +663,22 @@ def _compound(
         return None
     if inner and index == 0:
         return None
-    return root, dark, (ids, classes, types)
+    return root, dark, excludes_dark, (ids, classes, types)
 
 
-def _targets(prelude: str, dark_media: bool) -> tuple[tuple[bool, Specificity], ...]:
+def _targets(prelude: str, dark_media: bool) -> tuple[tuple[Mode, Specificity], ...]:
     """The modes a style rule sets on the root element, each with its specificity."""
-    best: dict[bool, Specificity] = {}
+    best: dict[Mode, Specificity] = {}
     for selector in _split_selectors(prelude.lower()):
         parsed = _compound(selector)
         if parsed is None:
             continue
-        dark = parsed[1] or dark_media
-        if dark not in best or parsed[2] > best[dark]:
-            best[dark] = parsed[2]
+        _, dark, excludes_dark, specificity = parsed
+        mode: Mode = (
+            "dark" if dark or dark_media else "light" if excludes_dark else "both"
+        )
+        if mode not in best or specificity > best[mode]:
+            best[mode] = specificity
     return tuple(best.items())
 
 
@@ -676,8 +686,8 @@ def _targets(prelude: str, dark_media: bool) -> tuple[tuple[bool, Specificity], 
 class Frame:
     # Inside a style rule; a style rule nested in another is not read.
     style: bool = False
-    # (dark, specificity) for each mode the declarations here apply to.
-    targets: tuple[tuple[bool, Specificity], ...] = ()
+    # (mode, specificity) for each mode the declarations here apply to.
+    targets: tuple[tuple[Mode, Specificity], ...] = ()
     dark_media: bool = False
     # The enclosing cascade layer by name and by index; None when unlayered.
     layer_names: tuple[str, ...] = ()
@@ -719,11 +729,12 @@ def _frame(collection: Collection, prelude: str, parent: Frame) -> Frame:
         if parent.layer is None and ("theme",) not in collection.layers:
             collection.layers[("theme",)] = -1
         frame = _layer(collection, parent, "theme") if parent.layer is None else parent
-        return replace(frame, targets=((parent.dark_media, (0, 1, 0)),))
+        mode: Mode = "dark" if parent.dark_media else "both"
+        return replace(frame, targets=((mode, (0, 1, 0)),))
     if keyword == "layer" and (not rest or LAYER_NAME.fullmatch(rest)):
         return _layer(collection, parent, rest)
     if keyword == "media" and re.sub(r"\s+", "", rest).lower() == DARK_QUERY:
-        targets = tuple((True, specificity) for _, specificity in parent.targets)
+        targets = tuple(("dark", specificity) for _, specificity in parent.targets)
         return replace(parent, dark_media=True, targets=targets)
     return replace(parent, conditional=True)
 
@@ -770,15 +781,18 @@ def _record(collection: Collection, frame: Frame, declaration: str) -> None:
         entry = collection.by_name[name] = Entry(name=name)
         collection.order.append(entry)
     collection.declarations += 1
-    for dark, specificity in frame.targets:
+    for mode, specificity in frame.targets:
         key = _key(
             bool(important_match), frame.layer, specificity, collection.declarations
         )
-        if dark:
+        if mode == "dark":
             if entry.dark_key is None or key > entry.dark_key:
                 entry.dark, entry.dark_key = value, key
-        elif entry.light_key is None or key > entry.light_key:
+            continue
+        if entry.light_key is None or key > entry.light_key:
             entry.light, entry.light_key = value, key
+        if mode == "both" and (entry.shared_key is None or key > entry.shared_key):
+            entry.shared, entry.shared_key = value, key
 
 
 def collect_css(text: str) -> Collection:
@@ -844,13 +858,15 @@ def collect_css(text: str) -> Collection:
     if frames or parens:
         raise Failure(PARSE_LINE)
     for entry in collection.order:
-        # A light declaration applies in dark too, and wins there when it ranks higher.
-        if (
-            entry.dark_key is not None
-            and entry.light_key is not None
-            and entry.light_key > entry.dark_key
-        ):
-            entry.dark = entry.light
+        # A light declaration applies in dark too unless its selector excludes
+        # the dark marker, and wins there when it ranks higher.
+        if entry.shared_key is None:
+            continue
+        if entry.dark_key is not None:
+            if entry.shared_key > entry.dark_key:
+                entry.dark = entry.shared
+        elif entry.shared_key != entry.light_key:
+            entry.dark = entry.shared
     return collection
 
 
