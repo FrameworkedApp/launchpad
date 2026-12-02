@@ -163,7 +163,13 @@ def note_link_errors(root: Path, text: str) -> list[str]:
     try:
         for match in NOTE_LINK.finditer(text):
             link = note_link(match[1])
-            if link is not None and not (root / link[0]).exists():
+            if link is None:
+                continue
+            try:
+                present = (root / link[0]).exists()
+            except OSError:
+                present = False
+            if not present:
                 errors.append(
                     f"Release notes link {match[1]} is not in the repository. Fix the link."
                 )
@@ -217,6 +223,10 @@ def checks(root: Path) -> int:
         except OSError:
             errors.append(
                 f"Release notes docs/releases/v{version}.md are missing. Add them."
+            )
+        except UnicodeError:
+            errors.append(
+                f"Release notes docs/releases/v{version}.md are unreadable. Restore them and retry."
             )
     else:
         errors.append(

@@ -557,7 +557,8 @@ def release_notes(lane, text, files=()):
 def test_release_body_links(lane):
     release_notes(lane, "# Release v2.5.0\n\n[a](../../CHANGELOG.md)\n[b](../guides/x.md#y \"t\")\n"
                   "![i](../img.png)\n[c](https://example.invalid/x)\n[d](#top)\n"
-                  "[![e](../img.png)](../../CHANGELOG.md)\n[f](/root.md)\n[g](mailto:x@example.invalid)\n",
+                  "[![e](../img.png)](../../CHANGELOG.md)\n[f](/root.md)\n[g](mailto:x@example.invalid)\n"
+                  "![h [x] y](../img.png)\n",
                   ("CHANGELOG.md", "docs/guides/x.md", "docs/img.png"))
     lane.unchanged("checks")
     lane.run("publish")
@@ -568,6 +569,7 @@ def test_release_body_links(lane):
         f"![i]({base}/raw/v2.5.0/docs/img.png)\n[c](https://example.invalid/x)\n[d](#top)\n"
         f"[![e]({base}/raw/v2.5.0/docs/img.png)]({base}/blob/v2.5.0/CHANGELOG.md)\n"
         "[f](/root.md)\n[g](mailto:x@example.invalid)\n"
+        f"![h [x] y]({base}/raw/v2.5.0/docs/img.png)\n"
     ]
 
 
@@ -575,6 +577,9 @@ def test_release_body_escape(lane):
     release_notes(lane, "# Release v2.5.0\n\n[x](../../../x.md)\n")
     assert "Release notes link ../../../x.md leaves the repository" in lane.unchanged("checks", 1)
     assert "Release notes link ../../../x.md leaves the repository" in lane.unchanged("publish", 1)
+    long_target = "q" * 5000
+    release_notes(lane, f"# Release v2.5.0\n\n[z]({long_target})\n")
+    assert f"Release notes link {long_target} is not in the repository" in lane.unchanged("checks", 1)
     release_notes(lane, "# Release v2.5.0\n\n[y](../plans/local-only.md)\n")
     assert "Release notes link ../plans/local-only.md is not in the repository" in lane.unchanged("checks", 1)
     release_notes(lane, "# Release v2.5.0\n\nFixture notes.\n")
@@ -585,7 +590,7 @@ def test_release_body_escape(lane):
 def test_release_body_is_linear(lane):
     import time
 
-    release_notes(lane, "# Release v2.5.0\n\n" + "](a)" * 20000 + "\n")
+    release_notes(lane, "# Release v2.5.0\n\n" + "](a)" * 20000 + "[![i](a)](b)" * 5000 + "\n")
     started = time.monotonic()
     lane.run("publish")
     assert time.monotonic() - started < 20
@@ -594,6 +599,15 @@ def test_release_body_is_linear(lane):
 
 def test_publish_unreadable_notes(lane):
     (lane.repo / "docs/releases/v2.5.0.md").unlink()
+    assert "Release notes docs/releases/v2.5.0.md are unreadable" in lane.unchanged("publish", 1)
+
+
+def test_undecodable_notes(lane):
+    (lane.repo / "docs/releases/v2.5.0.md").write_bytes(b"# Release v2.5.0\n\xff\n")
+    sha = lane.commit()
+    lane.git("push", "origin", "main")
+    lane.env.update(GITHUB_SHA=sha, RELEASE_SHA=sha)
+    assert "Release notes docs/releases/v2.5.0.md are unreadable" in lane.unchanged("checks", 1)
     assert "Release notes docs/releases/v2.5.0.md are unreadable" in lane.unchanged("publish", 1)
 
 
@@ -623,7 +637,7 @@ def test_w_strict_shell(name):
     import re
 
     lines = (SCRIPT.parents[3] / ".github/workflows" / f"{name}.yml").read_text().splitlines()
-    blocks = [index for index, line in enumerate(lines) if re.fullmatch(r"\s*run:\s*[|>][-+]?\s*", line)]
+    blocks = [index for index, line in enumerate(lines) if re.fullmatch(r"\s*(?:-\s+)?run:\s*[|>][0-9+-]*\s*", line)]
     assert blocks
     for index in blocks:
         assert lines[index + 1].strip() == "set -euo pipefail", lines[index - 1]
