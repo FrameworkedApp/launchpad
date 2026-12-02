@@ -1,0 +1,18 @@
+{
+  "role": {
+    "primary": { "$type": "color", "$value": "#1a73e8" },
+    "secondary": { "$type": "color", "$value": "#5F6368" },
+    "accent": { "$type": "color", "$value": "rgb(227 116 0)" },
+    "background": { "$type": "color", "$value": "#fff" },
+    "surface": { "$type": "color", "$value": "#f8f9fa" },
+    "text-primary": { "$type": "color", "$value": "#202124" },
+    "text-secondary": { "$type": "color", "$value": "#5f6368" },
+    "success": { "$type": "color", "$value": "#188038" },
+    "warning": { "$type": "color", "$value": "#b06000" },
+    "error": { "$type": "color", "$value": "#d93025" },
+    "info": { "$type": "color", "$value": "#1967d2" }
+  },
+  "brand": {
+    "wide": { "$type": "color", "$value": { "colorSpace": "display-p3", "components": [1, 0, 0] } }
+  }
+}

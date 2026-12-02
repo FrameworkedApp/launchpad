@@ -92,7 +92,7 @@ def test_font_recommendations_name_no_overused_family() -> None:
 
 def test_overused_families_come_from_the_skill_and_its_reference() -> None:
     skill_rule = [
-        line for line in _text(_FRONTEND_SKILL).splitlines() if "Use overused fonts" in line
+        line for line in _text(_FRONTEND_SKILL).splitlines() if "overused font" in line
     ]
     reference_rule = [
         line for line in _text(_TYPOGRAPHY).splitlines() if "Avoid the invisible defaults" in line
@@ -102,6 +102,8 @@ def test_overused_families_come_from_the_skill_and_its_reference() -> None:
     assert len(reference_rule) == 1
     named = _overused_names(skill_rule[0]) | _overused_names(reference_rule[0])
     assert named == set(_OVERUSED_FAMILIES)
+    assert "choosing a new font" in skill_rule[0]
+    assert "system" not in skill_rule[0]
 
 
 def test_whole_name_matching_keeps_distinct_families() -> None:
@@ -119,3 +121,170 @@ def test_frontend_skill_defers_to_recorded_font() -> None:
         "\n\nA font recorded in the project's DESIGN_SYSTEM.md is the project's decision; "
         "use it as recorded.\n" in typography
     )
+
+
+_CONTRACT = _PLUGIN_ROOT / "skills" / "lp-frontend-design" / "references" / "design-system-contract.md"
+_ROLE_KEYS = (
+    "primary",
+    "secondary",
+    "accent",
+    "background",
+    "surface",
+    "text-primary",
+    "text-secondary",
+    "success",
+    "warning",
+    "error",
+    "info",
+)
+_NEW_DESIGN_FILES = (
+    _CONTRACT,
+    _PLUGIN_ROOT / "scripts" / "plugin-design-tokens.py",
+    _PLUGIN_ROOT / "scripts" / "tests" / "test_design_tokens.py",
+    *sorted((_PLUGIN_ROOT / "scripts" / "tests" / "fixtures" / "design_system").iterdir()),
+)
+
+
+def test_contract_file_states_its_version_and_role_keys() -> None:
+    lines = _text(_CONTRACT).splitlines()
+    title = next(index for index, line in enumerate(lines) if line.startswith("# "))
+    first = next(line for line in lines[title + 1 :] if line.strip())
+
+    assert first == "Contract version: 1"
+    for key in _ROLE_KEYS:
+        assert f"`{key}`" in _text(_CONTRACT), key
+
+
+def test_frontend_skill_links_the_contract() -> None:
+    assert "(references/design-system-contract.md)" in _text(_FRONTEND_SKILL)
+
+
+def test_design_system_files_hold_no_em_dash() -> None:
+    for path in _NEW_DESIGN_FILES:
+        assert "\u2014" not in path.read_text(encoding="utf-8"), path.name
+
+
+_UPDATE_SPEC = _PLUGIN_ROOT / "commands" / "lp-update-spec.md"
+_SCRIPT_CALL = "python3 ${CLAUDE_PLUGIN_ROOT}/scripts/plugin-design-tokens.py"
+_FILES_THAT_CALL_THE_SCRIPT = (
+    _DEFINE_DESIGN,
+    _UPDATE_SPEC,
+    _PLUGIN_ROOT / "commands" / "lp-design-polish.md",
+)
+_POINTER_LINE = (
+    "Already have a design system? Give me the path of its token file "
+    "(.tokens.json, or a CSS file of custom properties) and I will import it. "
+    "Otherwise we carry on here."
+)
+
+
+def test_step_3b_sits_between_step_3_and_step_4() -> None:
+    text = _text(_DEFINE_DESIGN)
+    step3 = text.find("\n## Step 3: Detect Mode\n")
+    step3b = text.find("\n## Step 3b: Look for a Design System to Import\n")
+    step4 = text.find("\n## Step 4: ")
+
+    assert -1 < step3 < step3b < step4
+
+
+def test_interview_question_headings_stay_in_order() -> None:
+    headings = re.findall(r"^### ((?:DS|AF|FG)-\d+): ", _text(_DEFINE_DESIGN), re.MULTILINE)
+
+    assert headings == (
+        [f"DS-{n}" for n in range(9)]
+        + [f"AF-{n}" for n in range(1, 7)]
+        + [f"FG-{n}" for n in range(1, 4)]
+    )
+
+
+def test_pointer_line_is_printed_in_step_3b_only() -> None:
+    text = _text(_DEFINE_DESIGN)
+    step3b = _section(text, "## Step 3b: Look for a Design System to Import")
+
+    assert text.count(_POINTER_LINE) == 1
+    assert _POINTER_LINE in step3b
+
+
+def test_template_records_the_source() -> None:
+    step5 = _section(_text(_DEFINE_DESIGN), "## Step 5: Write DESIGN_SYSTEM.md")
+
+    assert "**Source**: [interview / imported (<file>)]" in step5
+
+
+def test_update_spec_leaves_imported_values_with_the_source() -> None:
+    assert "That value belongs to the imported source" in _text(_UPDATE_SPEC)
+
+
+def test_every_script_call_names_the_plugin_path() -> None:
+    callers = set()
+    for path in sorted(_PLUGIN_ROOT.rglob("*.md")):
+        text = _text(path)
+        for match in re.finditer(r"\S*plugin-design-tokens\.py (?:read|contrast)\b", text):
+            call = text[max(match.start() - len("python3 "), 0) : match.end()]
+            assert call.startswith(f"{_SCRIPT_CALL} "), (path.name, call)
+            callers.add(path)
+    assert callers == set(_FILES_THAT_CALL_THE_SCRIPT)
+
+
+_UI_AUDITOR = _PLUGIN_ROOT / "agents" / "design" / "lp-design-ui-auditor.md"
+_ALIGNMENT_CHECKER = _PLUGIN_ROOT / "agents" / "design" / "lp-design-alignment-checker.md"
+_POLISH = _PLUGIN_ROOT / "commands" / "lp-design-polish.md"
+_PLAN = _PLUGIN_ROOT / "commands" / "lp-plan.md"
+
+
+def _token_rule() -> str:
+    body = _section(_text(_CONTRACT), "## Token rule")
+    rule = [line for line in body.splitlines() if line.startswith("When the header")]
+    assert len(rule) == 1
+    return rule[0]
+
+
+def test_token_rule_is_identical_in_every_check() -> None:
+    rule = _token_rule()
+
+    assert rule.startswith("When the header of DESIGN_SYSTEM.md has `**Tokens**:`")
+    for path in (_UI_AUDITOR, _ALIGNMENT_CHECKER, _POLISH):
+        assert rule in _text(path).splitlines(), path.name
+
+
+def test_alignment_checker_uses_recorded_ratios_only() -> None:
+    assert "Never compute a ratio yourself." in _text(_ALIGNMENT_CHECKER)
+
+
+def test_auditors_keep_their_read_only_tools() -> None:
+    for path in (_UI_AUDITOR, _ALIGNMENT_CHECKER):
+        assert "\ntools: Read, Grep, Glob\n" in _text(path), path.name
+
+
+def test_first_draft_loads_imported_stylesheets_before_building() -> None:
+    step = _between(_text(_PLAN), "### Step 2a:", "### Step 2b:")
+    build = step.find("**Build:**")
+    load_rule = step.find("**Load rule (every run of Step 2a).**")
+    question = step.find('"Add these imports to <stylesheet>? Each file is loaded whole, as it is."')
+    build_ui = step.find("Build UI components")
+
+    assert -1 < build < load_rule < question < build_ui
+
+
+def test_first_draft_imports_only_existing_files_other_than_the_stylesheet() -> None:
+    step = _between(_text(_PLAN), "### Step 2a:", "### Step 2b:")
+    load_rule = step.find("**Load rule (every run of Step 2a).**")
+    question = step.find('"Add these imports to <stylesheet>? Each file is loaded whole, as it is."')
+
+    for reason in ("(skipped, missing)", "(skipped, same file)", "(skipped, import cycle)"):
+        assert load_rule < step.find(reason) < question, reason
+
+
+def test_first_draft_writes_a_token_only_when_the_app_loads_it() -> None:
+    step = _between(_text(_PLAN), "### Step 2a:", "### Step 2b:")
+    build_ui = step[step.find("Build UI components") :]
+
+    assert "only when a file the stylesheet imports, or the stylesheet itself, declares `--name`" in build_ui
+    assert "including every value from a file the load rule did not add, write the value from the design system's tables" in build_ui
+
+
+def test_polish_replaces_a_color_only_with_a_token_the_app_loads() -> None:
+    text = _text(_POLISH)
+
+    assert "replace the value with `var(--name)` only when the app's stylesheet, or a CSS file it imports, declares `--name`" in text
+    assert "report every other finding in one line as unresolved" in text

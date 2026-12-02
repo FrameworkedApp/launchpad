@@ -32,6 +32,8 @@ Then implement working code that is:
 
 ## Frontend Aesthetics Guidelines
 
+> _Consult the [design system contract](references/design-system-contract.md) for what a project's DESIGN_SYSTEM.md holds, how an imported design system is read, and what code is checked against._
+
 ### Typography
 
 > _Consult [typography reference](references/typography.md) for scales, pairing, and loading strategies._
@@ -40,7 +42,7 @@ Choose fonts that are beautiful, unique, and interesting. Pair a distinctive dis
 
 **DO**: Use a modular type scale with fluid sizing (clamp)
 **DO**: Vary font weights and sizes to create clear visual hierarchy
-**DON'T**: Use overused fonts—Inter, Roboto, Arial, Open Sans, system defaults
+**DON'T**: Pick an overused font (Inter, Roboto, Arial, Open Sans) when choosing a new font
 **DON'T**: Use monospace typography as lazy shorthand for "technical/developer" vibes
 **DON'T**: Put large icons with rounded corners above every heading—they rarely add value and make sites look templated
 

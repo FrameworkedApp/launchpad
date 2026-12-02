@@ -210,6 +210,7 @@ plugins/launchpad/                           # The LaunchPad plugin source
 ├── commands/                                # /lp-* slash command markdown definitions
 ├── agents/                                  # Sub-agents (research/, review/, resolve/, design/, skills/, document-review/)
 ├── skills/                                  # Plugin skills (lp-*/SKILL.md + references/ + evals/)
+│   └── lp-frontend-design/references/design-system-contract.md  # Design system contract, version 1
 ├── codex/skills/lp/                         # Codex router skill and host adapter contract
 ├── scaffolders/                             # v2.0 per-stack pattern docs with knowledge-anchor `last_validated:` + sha256 pins
 │                                            #   (astro/django/eleventy/expo/fastapi/hono/hugo/next/rails/supabase)

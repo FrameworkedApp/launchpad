@@ -8,6 +8,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 Tracked in [ROADMAP.md](ROADMAP.md). v2.1.x candidates carrying forward from v2.2.0: BL-365 (parallelize preflight probe dispatch + short-TTL cache), BL-367 (programmatic GitHub-repo linkage verification for provider project probes), BL-368 (DNS `dig +short --` sentinel bug), and BL-366 (18-item preflight polish). The v2.2 series lands the 15 operational/security infrastructure surfaces deferred from v2.0, plus BL-374 (TypeScript 5.x -> 6.x upgrade audit, seeded by v2.1.9), BL-375 (Prisma 6.x -> 7.x upgrade audit, seeded by v2.1.10), BL-377 through BL-385 (CI gate correctness, freshness-contract enforcement, lint parity, and scaffolder catalog follow-ups), BL-386 through BL-395 (Codex follow-ups), plus the 10 deferred stacks. See `docs/tasks/BACKLOG.md` for full scope.
 
+## [v2.5.0]
+
+Design system import. `/lp-define-design` can take in a design system made elsewhere, through a published contract with a version, and still builds one from its interview when there is nothing to import. LaunchPad then checks code against whichever system the project has.
+
+### For LaunchPad users
+
+- **Import a design system.** `/lp-define-design` looks for `*.tokens.json` files (Design Tokens Community Group format) before its first question and offers to import them, or takes the path of a token file you give, including a CSS file of custom properties such as a Tailwind v4 `@theme` file. One confirmation replaces the brand, color and type questions. `DESIGN_SYSTEM.md` records the source in a `**Source**:` line and the token files in a `**Tokens**:` line, and can hold a dark value per role and a radius. Imported color and type values belong to the source: change them there, then run `/lp-define-design` and say "import again".
+- **Contrast is computed.** When the color tables hold readable colors, `/lp-define-design` records a `### Contrast` section with the WCAG 2.x ratio of nine role pairs and prints the pairs that fail. `lp-design-alignment-checker` uses those ratios instead of its own estimate and reports the section as stale when a color has changed since.
+- **Code is checked against imported tokens.** With CSS token files imported, `lp-design-ui-auditor`, `lp-design-alignment-checker` and `/lp-design-polish` report a raw color in component code and name the token to use. `/lp-plan` Step 2a offers to add `@import` lines for those files to the Tailwind stylesheet and asks once before it writes; nothing is copied or generated.
+- **Nothing to import, nearly nothing changes.** The interview keeps its questions, order and file sections. The differences are one printed line before the first question when the file is first created, the `**Source**:` line and the `### Contrast` section.
+- **Interview corrections.** The question count reads 18 throughout, the personality and tone questions cite the frameworks they follow, and the font recommendations no longer suggest a family the frontend design skill lists as overused. A font recorded in `DESIGN_SYSTEM.md` is used as recorded.
+
+### Plugin-internal changes
+
+- **Design system contract, version 1.** `skills/lp-frontend-design/references/design-system-contract.md` defines the file's header lines, the eleven color roles, the token formats read, the contrast pairs, the token rule shared by every design check, and who owns each value.
+- **Token reader.** `scripts/plugin-design-tokens.py` (standard library only) reads token files with `read` and prints the contrast section with `contrast`. It accepts only regular files inside the repository with plain names, caps file size and nesting, and fails with one fixed line per cause. `test_design_tokens.py` and `test_design_system_import_contract.py` cover the reader and the command text.
+- **Release lane.** A run that finds a published tag now validates it (on `main`, both manifests at the version) before reporting the release as done.
+- **Dependency and CI updates.** The CVE watch suppresses three advisories pinned by semgrep's own dependencies until 2027-01-31, with a test that guards the wcmatch suppression. Dependabot updates are grouped, with a seven-day cooldown.
+
 ## [v2.4.1]
 
 ### Internal

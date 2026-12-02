@@ -361,6 +361,8 @@ Output: a brainstorm doc at `docs/brainstorms/YYYY-MM-DD-<slug>.md` plus a liter
 
 Each command detects existing artifacts and runs in update mode when they exist. After shaping, sections have status `shaped`.
 
+`/lp-define-design` can also import a design system made elsewhere: it offers the `*.tokens.json` files it finds, or takes the path of a token file or a CSS file of custom properties, and one confirmation replaces its brand, color and type questions. The [design system contract](../../plugins/launchpad/skills/lp-frontend-design/references/design-system-contract.md) says what `DESIGN_SYSTEM.md` then holds, how the import is read and what the design checks hold code to.
+
 ### What `/lp-define` also seeds
 
 Beyond the architecture docs, `/lp-define` is the authoritative seeder for:
