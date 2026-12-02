@@ -307,6 +307,15 @@ def test_importance_and_layers_decide_the_value(tmp_path: Path, css: str, light:
     assert data["roles"]["primary"]["light"] == light
 
 
+def test_layers_nest_no_deeper_than_rules(tmp_path: Path) -> None:
+    deepest = "@layer " + ".".join(["a"] * 31) + " { :root { --primary: #111111; } }\n"
+    assert _read_text(tmp_path, "deepest.css", deepest)["roles"]["primary"]["light"] == "#111111"
+
+    nested = "@layer a {" * 31 + "@layer b.c; " + "}" * 31 + "\n"
+    (tmp_path / "nested.css").write_text(nested, encoding="utf-8")
+    _expect_failure(_run("read", "--repo-root", str(tmp_path), "nested.css", root=tmp_path), PARSE_LINE)
+
+
 def test_a_selector_list_sets_each_mode_it_names(tmp_path: Path) -> None:
     data = _read_text(tmp_path, "list.css", ":root, .dark { --primary: #ffffff; }\n")
 
@@ -857,6 +866,24 @@ def _layer_names() -> str:
     return _pad("@layer " + ",".join(names) + ";")
 
 
+def _reference_chains() -> str:
+    rules, size, index = [], len(":root{}"), 0
+    while size + len(f"--c{index}:var(--c{index + 1});") < HOSTILE_SIZE:
+        rules.append(f"--c{index}:var(--c{index + 1});")
+        size += len(rules[-1])
+        index += 1
+    return _pad(":root{" + "".join(rules) + "}")
+
+
+def _deep_layer_names() -> str:
+    head, tail = "@layer a{" * 30, "}" * 30
+    names, size = [], len(head) + len(tail) + len("@layer ;")
+    while size + len(f"n{len(names)},") < HOSTILE_SIZE:
+        names.append(f"n{len(names)}")
+        size += len(names[-1]) + 1
+    return _pad(head + "@layer " + ",".join(names) + ";" + tail)
+
+
 def _digits(prefix: str, suffix: str) -> str:
     return prefix + "1" * (HOSTILE_SIZE - len(prefix) - len(suffix)) + suffix
 
@@ -875,6 +902,13 @@ HOSTILE_INPUTS = {
     "anonymous-layers.css": (_repeat("@layer{}"), None),
     "not-chains.css": (_repeat(":root" + ":not(.a)" * 240 + "{--x:1}\n"), None),
     "selector-lists.css": (_repeat(":root" + ", .dark" * 330 + "{--x:1}\n"), None),
+    "dotted-layer.css": (_pad("@layer " + ".".join(["a"] * ((HOSTILE_SIZE - 20) // 2)) + ";"), PARSE_LINE),
+    "nested-dotted-layers.css": (
+        _repeat(("@layer " + ".".join(["a"] * 990) + "{") * 2 + ":root{--a:1;}}}"),
+        PARSE_LINE,
+    ),
+    "deep-layer-names.css": (_deep_layer_names(), None),
+    "reference-chains.css": (_reference_chains(), None),
 }
 
 

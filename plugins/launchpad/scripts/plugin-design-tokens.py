@@ -687,8 +687,13 @@ class Frame:
 
 
 def _layer(collection: Collection, parent: Frame, name: str) -> Frame:
-    """Enter a layer, giving it the next index among its siblings on first sight."""
+    """Enter a layer, giving it the next index among its siblings on first sight.
+
+    Layers nest no deeper than rules do, so each key and path stays short.
+    """
     names, path = parent.layer_names, parent.layer or ()
+    if len(names) + name.count(".") + 1 > MAX_NESTING:
+        raise Failure(PARSE_LINE)
     parts = name.split(".") if name else [f"\0{len(collection.layers)}"]
     for part in parts:
         names = (*names, part)
