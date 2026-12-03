@@ -637,9 +637,19 @@ def test_w_strict_shell(name):
     import re
 
     lines = (SCRIPT.parents[3] / ".github/workflows" / f"{name}.yml").read_text().splitlines()
-    blocks = [index for index, line in enumerate(lines) if re.fullmatch(r"\s*(?:-\s+)?run:\s*[|>][0-9+-]*\s*", line)]
+    blocks = []
+    for index, line in enumerate(lines):
+        step = re.fullmatch(r"""\s*(?:-\s+)?(["']?)run\1:(.*)""", line)
+        if step is None:
+            continue
+        value = step[2].strip()
+        assert value, line
+        if value[0] in "|>":
+            assert re.fullmatch(r"[|>][0-9+-]*\s*(?:#.*)?", value), line
+            blocks.append(index)
     assert blocks
     for index in blocks:
+        assert index + 1 < len(lines), lines[index]
         assert lines[index + 1].strip() == "set -euo pipefail", lines[index - 1]
 
 
