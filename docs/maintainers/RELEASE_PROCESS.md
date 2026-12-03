@@ -16,7 +16,7 @@ The lane has five parts, each with a specific role in this repository:
 - **Required PR check** (`.github/workflows/version-guard.yml`): runs the same release checks when a PR changes the version. A PR that changes shipped files without a version bump fails unless it has the `no-release` label.
 - **Main ruleset** (GitHub ruleset `main`): squash-only merges, linear history and required checks including `version-guard`. Whoever can merge to `main` can release.
 - **Protected stable branch** (`stable`, protected by the `protect-stable` ruleset): the workflow only fast-forwards it and never moves it back. The marketplace installs from this branch.
-- **Notes file** (`docs/releases/vX.Y.Z.md`): hand-written and required before merge; its content becomes the GitHub release body. Inline relative links and images in it are pinned to the tag when the lane publishes; write any other link as a full URL.
+- **Notes file** (`docs/releases/vX.Y.Z.md`): hand-written and required before merge; its content becomes the GitHub release body. Inline relative links and images in it are pinned to the tag when the lane publishes; write any other link, including a `/`-rooted one, as a full URL (same-page `#anchor` links work as written).
 
 The shared logic lives in `plugins/launchpad/scripts/plugin-release-lane.py`, with subcommands `checks`, `plan`, `publish` and `pr-guard`.
 
@@ -186,12 +186,13 @@ Queue order is not guaranteed. If two bumps merge within minutes and the higher 
 
 ## Manual recovery path
 
-Manual tagging is recovery only. The unchanged `v2-release.yml` workflow has its own older checks, including requiring the tag's commit to equal the current `main` head, but it runs them only after the tag push. Check out the release commit and run `python plugins/launchpad/scripts/plugin-release-lane.py checks` first. Before tagging, set `VERSION` and `RELEASE_SHA`, fetch `main`, and run the checks below: the commit is on `main` and both manifests hold the version. The chain stops at the first failed check; nothing is tagged or pushed unless every check passes.
+Manual tagging is recovery only. The unchanged `v2-release.yml` workflow has its own older checks, including requiring the tag's commit to equal the current `main` head, but it runs them only after the tag push. Check out the release commit and run `python plugins/launchpad/scripts/plugin-release-lane.py checks` first. Before tagging, set `VERSION` and `RELEASE_SHA`, fetch `main`, and run the checks below: the commit is the one checked out, is on `main`, and both manifests hold the version. The chain stops at the first failed check; nothing is tagged or pushed unless every check passes.
 
 ```bash
 VERSION=X.Y.Z
 RELEASE_SHA=replace-with-main-commit-sha
 git fetch origin main
+test "$(git rev-parse HEAD)" = "$RELEASE_SHA" && \
 git merge-base --is-ancestor "$RELEASE_SHA" origin/main && \
   git show "$RELEASE_SHA:plugins/launchpad/.claude-plugin/plugin.json" | python3 -c 'import json, sys; sys.exit(json.load(sys.stdin).get("version") != sys.argv[1])' "$VERSION" && \
   git show "$RELEASE_SHA:plugins/launchpad/.codex-plugin/plugin.json" | python3 -c 'import json, sys; sys.exit(json.load(sys.stdin).get("version") != sys.argv[1])' "$VERSION" && \
