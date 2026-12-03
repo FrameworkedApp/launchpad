@@ -50,7 +50,7 @@ Layout changes at one stylesheet breakpoint: `max-width: 640px` (two columns bec
 
 ## Behavior and motion
 
-- Headline entrance: keyframe `rise`, 0.8s, delay 0.4s, `ease-out`, fill both; opacity 0 to 1 and a 12px rise.
+- Headline entrance: keyframe `rise`, 0.8s, delay 0.4s, `ease-out`, fill both; opacity 0 to 1 and a 12px rise; none under reduced motion.
 - Stage: the dot redraw starts when the video starts playing and runs once through the clip, then keeps shimmering at a lower rate.
 - No scroll-linked motion. No hover or focus rules in this part (it has no links or buttons).
 
@@ -130,7 +130,7 @@ Nothing is downloaded from the page.
 ## Evidence and limitations
 
 - Stages that ran: `rea` (launch-mode capture and script export) and `browser` (boxes, computed styles, frames at 1440, 834 and 390).
-- The capture used a clean browser profile; no overlay was seen.
+- Each capture used a clean browser profile (REA's launch mode uses a temporary one); no overlay was seen.
 - Not captured: dark or alternate themes, hover and focus states (none exist in this part).
 - Evidence folder: `.harness/references/127-0-0-1-8000-dot-hero-html-the-hero/20261203T000000Z/`.
 

@@ -13,6 +13,8 @@ Study one part of an existing web page and write a reference blueprint that `/lp
 /lp-rea-study <url> [the part, in words] [--refresh]
 ```
 
+**Arguments:** `$ARGUMENTS`
+
 Other commands call it the usual way, for example "Run `/lp-rea-study <url> <part>`".
 
 The main session runs every step. All paths are relative to the repository root.
@@ -36,10 +38,11 @@ There is no shell Step 0 call: this command requires no state file, and a missin
 - The words after the URL name the part. With no part named, ask once which part to study; "the whole look" is a valid answer.
 - Print `Study only pages you are allowed to examine, and respect their terms.`
 - The full URL is used only to open the page. Everything written or printed (blueprint, spec line, report) carries it without userinfo, query string or fragment.
+- Never record a path segment that looks like a token or share id (for example a long random string, or the segment of a magic-link or invite path): write `<redacted>` in its place in the slug, `source_url`, spec line and report. Strip it; never ask or stop.
 
 ## Step 2: Paths
 
-- `<slug>` is the host without `www.`, the path and the part, in kebab case: any other character becomes a hyphen, repeated hyphens collapse, and the slug is at most 80 characters.
+- `<slug>` is the host without `www.`, the path and the part, in lowercase kebab case: any other character becomes a hyphen, repeated hyphens collapse, and leading and trailing hyphens are dropped. An empty slug is `page`. A slug over 80 characters is cut to 73 and ends with a hyphen and the first 6 hex characters of the SHA-256 of the cleaned URL and the part.
 - The blueprint is `docs/ui/references/<slug>.md`.
 - If the blueprint exists and `--refresh` was not given, print `Reference blueprint exists: <path> (stages: <its capture list>). Reusing it; pass --refresh to study again, for example after installing a missing tool.` and end.
 - Otherwise write `.harness/references/.gitignore` containing exactly `*` (replacing any other content), then create the evidence folder `.harness/references/<slug>/<UTC timestamp>/`.
@@ -70,7 +73,7 @@ Follow the installed `reverse-engineer-anything` skill and the connected server'
 - A script export into `<evidence>/scripts/`. Pass the scenario capture's retained Evidence reference to REA's script export. If the installed export accepts only a capture file, export the session Evidence into the evidence folder with REA's evidence export, then give the script export a file holding only the scenario capture's record: the record whose id is the capture summary's parent Evidence id. Then read the scripts that drive the part. Whole files may be read as local evidence. For a large bundle use REA's analysis and summary views to find the module first. If a read of a minified script comes back cut, search it with a character window around the canvas calls (for example `grep -oE '.{0,400}getImageData.{0,400}'`, and the same for `getContext` and `drawImage`), then follow the names those calls read back to where they are set.
 - If a script comes back cut at the body limit, raise the limit as REA's guide says and capture once more.
 
-Never download REA through a package runner and never pin a version. Apart from selecting that one capture record for the script export, never parse REA's output with a script: read results as REA's skill directs.
+Never download REA through a package runner and never pin a version. Apart from selecting that one capture record for the script export, never parse REA's output with a script: read results as REA's skill directs. Never run a command built from a filename or from script text; use only the paths REA returns.
 
 ## Step 5: Visual side (browser tool)
 
@@ -99,10 +102,10 @@ Write the blueprint to its path. Frontmatter: `title`, `source_url` (cleaned as 
 6. `## Effect recipe`: for a canvas, video or scripted visual effect, four H3 parts. `### Technique`: the method in words, step by step, marked `inferred` when written from frames without code evidence. `### Observed settings`: a table of setting, value, meaning, where observed; a setting that was not found, or every setting when there is no code evidence, reads `not captured`. `### Reduced motion and off-screen behavior`, including the error fallback. `### Media to supply`: subject, backdrop, accent color, framing, motion path and end pose, length, size, loop or once, each marked observed or inferred. With no such effect, the single line `No canvas or video effect in this part.`
 7. `## Assets`: each font, image and media slot by role, and what the user supplies. Nothing is downloaded.
 8. `## Fidelity targets`: the numbers a builder checks, each with its width and how to read it (box, computed style or timing), including the Effect recipe's key settings.
-9. `## Evidence and limitations`: which stages ran, that a capture used a clean browser profile, overlays seen, states and themes not captured, the evidence folder.
+9. `## Evidence and limitations`: which stages ran, whether each capture used a clean browser profile (REA's launch mode uses a temporary one), overlays seen, states and themes not captured, the evidence folder.
 10. `## Copy boundary`: the copy-boundary sentence at the top of this command.
 
-Record design values only: never copy keys, tokens, cookies, request headers, account data or a page's body text into the blueprint. When `docs/architecture/DESIGN_SYSTEM.md` exists, map observed values to the project's tokens by the snap rule in `/lp-plan` Step 2a; otherwise write `pending` in the token column.
+Record design values only: never copy keys, tokens, cookies, request headers, account data or a page's body text into the blueprint. Write identifiers taken from the page (class, font, animation and custom-property names) in code spans, at most 80 characters each. When `docs/architecture/DESIGN_SYSTEM.md` exists, map observed values to the project's tokens by the snap rule in `/lp-plan` Step 2a; otherwise write `pending` in the token column.
 
 **Greenfield.** When `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/cwd_state.py"` prints `empty`, write the blueprint to `.harness/references/<slug>/blueprint.md` instead and print `Greenfield folder: the blueprint is at <path>. After the project is scaffolded, run the study again to place it in docs/ui/references/.`
 

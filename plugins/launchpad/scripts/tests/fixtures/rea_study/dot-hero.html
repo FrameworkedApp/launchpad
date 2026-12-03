@@ -33,6 +33,11 @@
           transform: none;
         }
       }
+      @media (prefers-reduced-motion: reduce) {
+        .hero h1 {
+          animation: none;
+        }
+      }
       .hero .stage {
         position: relative;
         aspect-ratio: 16 / 9;
@@ -149,6 +154,7 @@
       let visible = true;
       let timer = 0;
       function tick() {
+        clearTimeout(timer);
         const done = paintSource((performance.now() - started) / 1000);
         drawDots();
         if (visible) {
@@ -172,7 +178,7 @@
           paintSource(settings.clipSeconds);
           video.play().then(() => requestAnimationFrame(drawDots), showError);
         } else {
-          video.play().then(tick, showError);
+          // The observer reports once on observe(), which starts the loop.
           // Off screen: pause the video and the redraw; resume on return.
           new IntersectionObserver(([entry]) => {
             visible = entry.isIntersecting;

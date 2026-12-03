@@ -1,7 +1,7 @@
 """Contract tests for the reference study.
 
-They pin the external tool check file (the one place that names the optional
-external tools and how a command detects them), the /lp-rea-study command's
+They pin the external tool check file (the rows that give each optional
+external tool its config key, presence test and install line), the /lp-rea-study command's
 blueprint outline and fixed sentences, the wiring phrases in the commands and
 agent that call or read the study, the autonomous band (no file outside a
 short allowlist names the study tool or command), and a synthetic

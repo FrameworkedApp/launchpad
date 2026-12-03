@@ -33,7 +33,7 @@ When a selected tool is absent or not ready, print the row's install line once, 
 
 ## Rows
 
-A new tool is added by appending a row; existing rows do not change.
+A new tool is added as a row, with its config value in the loader and its stage in the command that uses it; existing rows do not change.
 
 | Tool         | Config key and values                         | Present when                                                                                    | Ready when                                                                     | Install line                                                                                                                                                                          | Step label       |
 | ------------ | --------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |

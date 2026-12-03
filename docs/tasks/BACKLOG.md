@@ -4919,7 +4919,7 @@ Source: PR #248 review. Open follow-up, not part of the 2.4.1 release.
 
 **Current Behavior**
 
-`/lp-define-design` and `/lp-shape-section` read a reference URL through a page fetch and a CSS-variable grep. A canvas or video effect, its script settings, and its reduced-motion and off-screen behavior are not captured.
+`/lp-define-design` reads a reference URL through a page fetch and a CSS-variable grep; `/lp-shape-section` has no reference-URL handling. A canvas or video effect, its script settings, and its reduced-motion and off-screen behavior are not captured.
 
 **Desired Behavior**
 

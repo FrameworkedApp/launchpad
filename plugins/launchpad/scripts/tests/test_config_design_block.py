@@ -45,7 +45,7 @@ def _render_config(repo: Path) -> str:
 def test_rendered_config_has_design_block(tmp_path: Path) -> None:
     text = _render_config(tmp_path)
     assert yaml.safe_load(text)["design"] == DEFAULTS
-    assert text.rstrip().endswith('paper_file: ""')
+    assert '\n  paper_file: ""' in text
 
 
 def test_rendered_config_round_trips_through_loader(tmp_path: Path) -> None:
