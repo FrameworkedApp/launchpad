@@ -145,7 +145,7 @@ Parse the section spec for UI indicators:
 - **Snap rule** (Visual spec and Layout values only; applied by judgment, with no script):
   - A length of 8 px or more within the larger of 2 px or 10% of a token uses the token; below 8 px, within 1 px. A color that is visibly the same as a token uses the token. A font maps to the project's font tokens and is listed as a substitute. Anything else keeps the observed value as a local value and is listed.
   - A fluid size is rebuilt as a fluid size; the rule applies to its endpoints.
-  - Effect recipe settings, motion timings and easing are never snapped: use them as observed.
+  - Effect recipe settings, motion timings and easing are never snapped, even when the spec prefers project tokens: use them as observed, except that an effect colour comes from the user's own media or answers when they supply one.
   - A Fidelity target for a snapped value holds when the built value equals the token.
 - Open browser (agent-browser primary, Playwright MCP fallback)
   - Requires dev server running (detect, don't start)

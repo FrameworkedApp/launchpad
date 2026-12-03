@@ -272,6 +272,16 @@ def test_contract_wired_file_holds_its_pinned_phrase(relpath: str, phrase: str) 
     assert phrase in (PLUGIN / relpath).read_text(encoding="utf-8")
 
 
+EFFECT_COLOUR_PHRASE = "an effect colour comes from the user's own media or answers when they supply one"
+
+
+@pytest.mark.parametrize("relpath", ["commands/lp-shape-section.md", "commands/lp-plan.md"])
+def test_contract_effect_recipe_settings_stay_outside_the_token_default(relpath: str) -> None:
+    text = (PLUGIN / relpath).read_text(encoding="utf-8")
+    assert EFFECT_COLOUR_PHRASE in text
+    assert "Effect recipe settings" in text
+
+
 def test_contract_shape_section_template_carries_untrusted_sentence() -> None:
     text = (PLUGIN / "commands/lp-shape-section.md").read_text(encoding="utf-8")
     after = text.split("\n## Reference Blueprint\n", 1)[1]
