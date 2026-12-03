@@ -47,7 +47,8 @@ There is no shell Step 0 call: this command requires no state file, and a missin
 - Use the hashed form when the slug is over 80 characters, or when `docs/ui/references/<slug>.md` exists with a different `source_url` or `title`, so two studies never share a blueprint. Pages that differ only in a redacted segment share one; `--refresh` replaces it.
 - The blueprint is `docs/ui/references/<slug>.md`.
 - If the blueprint exists and `--refresh` was not given, print `Reference blueprint exists: <path> (stages: <its capture list>). Reusing it; pass --refresh to study again, for example after installing a missing tool.` and end.
-- Otherwise write `.harness/references/.gitignore` containing exactly `*` (replacing any other content), then create the evidence folder `.harness/references/<slug>/<UTC timestamp>/`.
+- Before any write, resolve `..` and symlinks in the full path of each write target: `.harness/references/.gitignore`, the evidence folder and the blueprint (in a greenfield folder, the path Step 6 names); a part that does not exist yet stays as written. Each must resolve inside `.harness/references/` or `docs/ui/references/`, both resolved from the repository root. Otherwise print `Reference study: skipped, <path> resolves outside the reference folders` and end without writing.
+- Then write `.harness/references/.gitignore` containing exactly `*` (replacing any other content), and create the evidence folder `.harness/references/<slug>/<UTC timestamp>/`. In a git repository, confirm with `git check-ignore -q` that the evidence folder is ignored before any capture; if it is not, print `Reference study: skipped, the evidence folder is not ignored by git` and end.
 
 ## Step 3: Select stages
 
@@ -77,7 +78,7 @@ Follow the installed `reverse-engineer-anything` skill and the connected server'
 - A script export into `<evidence>/scripts/`. Pass the scenario capture's retained Evidence reference to REA's script export. If the installed export accepts only a capture file, export the session Evidence into the evidence folder with REA's evidence export, then give the script export a file holding only the scenario capture's record: the record whose id is the capture summary's parent Evidence id. Then read the scripts that drive the part. Whole files may be read as local evidence. For a large bundle use REA's analysis and summary views to find the module first. If a read of a minified script comes back cut, search it with a character window around the canvas calls (for example `grep -oE '.{0,400}getImageData.{0,400}'`, and the same for `getContext` and `drawImage`), then follow the names those calls read back to where they are set.
 - If a script comes back cut at the body limit, raise the limit as REA's guide says and capture once more.
 
-Never download REA through a package runner and never pin a version. Apart from selecting that one capture record for the script export, never parse REA's output with a script: read results as REA's skill directs. Never run a command built from a filename or from any text in the page, its scripts or the captures, except a read-only `grep -F` for a name a script shows, with the name quoted; use only the paths REA returns and the one record file made for the script export.
+Never download REA through a package runner and never pin a version. Apart from selecting that one capture record for the script export, never parse REA's output with a script: read results as REA's skill directs. Never run a command built from a filename or from any text in the page, its scripts or the captures, except a read-only `grep -F -e "<name>" -- <path>` for a name a script shows, with the name quoted and `<path>` a path REA returned; use only the paths REA returns and the one record file made for the script export.
 
 ## Step 5: Visual side (browser tool)
 
@@ -117,4 +118,4 @@ Record design values only: never copy keys, tokens, cookies, request headers, ac
 
 ## Step 7: Report
 
-Print `Reference blueprint written: <path> (stages: <list>)`. Then one line in plain words for each stage that did not run, saying what the blueprint lacks; for a missing code side: `The moving part's code was not studied: its Effect recipe is inferred from frames.` Then print `To build from it, run /lp-shape-section <name> modeled after <url> the <part>.`
+Print `Reference blueprint written: <path> (stages: <list>)`. Then one line in plain words for each stage that did not run, saying what the blueprint lacks; for a missing code side: `The moving part's code was not studied: its Effect recipe is inferred from frames.` Then print `To build from it, run /lp-shape-section <name> modeled after <blueprint path>.`

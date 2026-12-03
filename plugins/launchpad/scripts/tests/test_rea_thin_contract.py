@@ -292,6 +292,49 @@ def test_contract_token_default_scope_and_effect_colour_source(relpath: str, sco
     assert EFFECT_COLOUR_PHRASE in text
 
 
+CLEANED_URL_SENTENCE = (
+    "Record any reference URL, from a skipped study or a passing mention included, cleaned as "
+    "`/lp-rea-study` Step 1 states: without userinfo, query string or fragment, and with "
+    "token-like path segments as `<redacted>`."
+)
+URL_RECORDING_PARENTS = (
+    "commands/lp-brainstorm.md",
+    "commands/lp-define-design.md",
+    "commands/lp-shape-section.md",
+)
+
+
+@pytest.mark.parametrize("relpath", URL_RECORDING_PARENTS)
+def test_contract_parent_records_reference_urls_cleaned(relpath: str) -> None:
+    assert CLEANED_URL_SENTENCE in (PLUGIN / relpath).read_text(encoding="utf-8")
+
+
+def test_contract_study_checks_write_paths_before_writing() -> None:
+    paths = _section(COMMAND.read_text(encoding="utf-8"), "Step 2: Paths")
+    check = paths.index("resolve `..` and symlinks in the full path of each write target")
+    skip = paths.index("`Reference study: skipped, <path> resolves outside the reference folders`")
+    write = paths.index("write `.harness/references/.gitignore`")
+    ignored = paths.index("`Reference study: skipped, the evidence folder is not ignored by git`")
+    assert check < skip < write < ignored
+    assert "`git check-ignore -q`" in paths
+
+
+def test_contract_study_search_ends_options_before_the_name() -> None:
+    code_side = _section(COMMAND.read_text(encoding="utf-8"), "Step 4: Code side (REA)")
+    assert '`grep -F -e "<name>" -- <path>`' in code_side
+    assert "`grep -F` for a name" not in code_side
+
+
+def test_contract_hand_off_uses_the_blueprint_path() -> None:
+    report = _section(COMMAND.read_text(encoding="utf-8"), "Step 7: Report")
+    assert "`To build from it, run /lp-shape-section <name> modeled after <blueprint path>.`" in report
+    assert "modeled after <url>" not in report
+    shape = (PLUGIN / "commands/lp-shape-section.md").read_text(encoding="utf-8")
+    assert "When the argument holds a URL or a blueprint path (a path ending in `.md`)" in shape
+    assert "When Step 2 kept a blueprint path instead, use that blueprint without a study." in shape
+    assert "skip and note any path that resolves outside them or does not exist" in shape
+
+
 def test_contract_shape_section_template_carries_untrusted_sentence() -> None:
     text = (PLUGIN / "commands/lp-shape-section.md").read_text(encoding="utf-8")
     after = text.split("\n## Reference Blueprint\n", 1)[1]
