@@ -42,7 +42,7 @@ There is no shell Step 0 call: this command requires no state file, and a missin
 
 ## Step 2: Paths
 
-- `<slug>` is built after the redaction in Step 1 from the host without `www.`, the path and the part, in lowercase kebab case: any character other than `a-z` and `0-9` becomes a hyphen, repeated hyphens collapse, and leading and trailing hyphens are dropped. An empty slug is `page`.
+- `<slug>` is built after the redaction in Step 1 from the host and port without `www.`, the path and the part, in lowercase kebab case: any character other than `a-z` and `0-9` becomes a hyphen, repeated hyphens collapse, and leading and trailing hyphens are dropped. An empty slug is `page`.
 - The hash is the first 6 hex characters of the SHA-256, in UTF-8, of `source_url` as written (Step 1), a newline, and the part as typed, trimmed and lowercased. The hashed form of a slug is the slug cut to 73 characters, without a trailing hyphen, then a hyphen and the hash.
 - Use the hashed form when the slug is over 80 characters, or when `docs/ui/references/<slug>.md` exists with a different `source_url` or `title`, so two studies never share a blueprint. Pages that differ only in a redacted segment share one; `--refresh` replaces it.
 - The blueprint is `docs/ui/references/<slug>.md`.
@@ -60,7 +60,9 @@ Select stages from `design.reference_capture` and presence (part 2 of the extern
 | `browser` | no              | yes                        | install line, then skip the study                                                      |
 | `fetch`   | no              | no: WebFetch the page      | not applicable                                                                         |
 
-Readiness (part 3) is the first call of Step 4 or Step 5. If it fails, print that stage's skip line and go on with what remains; under `auto`, when nothing remains, WebFetch the page. After any install line, print `After installing, run /lp-rea-study <url> <part> --refresh.`
+Before any capture, for each absent tool, print its install line from the check's rows, then `<Step label>: skipped, not installed`, and after the last install line print `After installing, run /lp-rea-study <url> <part> --refresh.` These lines come before the study goes on, even when another stage runs.
+
+Readiness (part 3) is the first call of Step 4 or Step 5. If it fails, print that stage's skip line and go on with what remains; under `auto`, when nothing remains, WebFetch the page.
 
 A WebFetch stage reads only the static HTML and CSS; record what it gives and mark everything else as not captured.
 
@@ -89,6 +91,8 @@ Detect the browser tool as `/lp-test-browser` does: `agent-browser` first, Playw
 - **Motion rules:** entrance animations (name, duration, delay, easing), looping and scroll-linked motion, and the hover and focus rules for the part's links and buttons as the stylesheet writes them.
 - **Media:** for each `video` and `canvas` in the part, its size, duration, autoplay, loop, muted, visibility, `object-fit`, the canvas context type, whether a hidden video sits beside a canvas, and one screenshot of a hidden video's own frame, taken by making the video visible in the page for that screenshot. If its frames cannot be shown, the media items are `inferred`.
 - **Reduced motion and off screen:** the part's behavior under reduced motion and when scrolled out of view, where the tool can emulate them.
+
+The browser stage records what the page shows; it does not read script source. With no code side, the Effect recipe is inferred from frames.
 
 Save screenshots and notes under the evidence folder. A value saved through a browser tool's file output must be JSON: use `null`, never `undefined`.
 
