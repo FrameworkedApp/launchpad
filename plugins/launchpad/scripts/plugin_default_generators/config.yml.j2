@@ -2,9 +2,10 @@
 #
 # Sections: stacks (v2.1 top-level array of detected stack ids), pipeline
 # (stage toggles), commands (shell invocations), paths (canonical
-# locations), design (optional external design tools). Edit freely; /lp-define won't overwrite this file without
-# your explicit consent (interactive per-file prompt). To re-detect the
-# stack id after refactoring, run `/lp-define --redetect-stack --force`.
+# locations), design (optional external design tools). Edit freely;
+# /lp-define won't overwrite this file without your explicit consent
+# (interactive per-file prompt). To re-detect the stack id after
+# refactoring, run `/lp-define --redetect-stack --force`.
 
 stacks: [{% for s in stacks %}{{ s }}{% if not loop.last %}, {% endif %}{% endfor %}]
 

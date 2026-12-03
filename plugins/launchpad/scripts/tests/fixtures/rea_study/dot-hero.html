@@ -152,9 +152,11 @@
       }
 
       let visible = true;
+      let failed = false;
       let timer = 0;
       function tick() {
         clearTimeout(timer);
+        if (failed) return;
         const done = paintSource((performance.now() - started) / 1000);
         drawDots();
         if (visible) {
@@ -163,9 +165,16 @@
       }
 
       function showError() {
+        failed = true;
         clearTimeout(timer);
         ctx.fillStyle = "#000000";
         ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+
+      // A pause that interrupts play() is not an error.
+      function onPlayError(error) {
+        if (error && error.name === "AbortError") return;
+        showError();
       }
 
       try {
@@ -176,7 +185,7 @@
         if (reduced) {
           // Reduced motion: draw only the final frame, once.
           paintSource(settings.clipSeconds);
-          video.play().then(() => requestAnimationFrame(drawDots), showError);
+          video.play().then(() => requestAnimationFrame(drawDots), onPlayError);
         } else {
           // The observer reports once on observe(), which starts the loop.
           // Off screen: pause the video and the redraw; resume on return.
@@ -184,7 +193,7 @@
             visible = entry.isIntersecting;
             clearTimeout(timer);
             if (visible) {
-              video.play().then(tick, showError);
+              video.play().then(tick, onPlayError);
             } else {
               video.pause();
             }
