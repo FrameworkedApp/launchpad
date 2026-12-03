@@ -1242,6 +1242,27 @@ These amendments change no on-disk schema. `.launchpad/config.yml` `stacks:` sti
 - **Every enum-keyed reader canonicalizes.** The bootstrap enrichers (`read_enricher_stacks`, replacing the `derive_stacks` call named in §10.v2.2.2), the primary-family lookup and the `canonical_stacks` value in the `agents.yml` render context of `/lp-define`, and the agent stack filter used by `/lp-review` and `/lp-harden-plan` all map persisted ids through `canonical_stack_ids` before keying on them. The filter now accepts a config such as `stacks: [hono, generic]` instead of raising and falling back to the full roster; an id that maps to no known stack or family still raises. `config.yml.j2` and `REPOSITORY_STRUCTURE.md.j2` keep the persisted ids verbatim.
 - **No migration.** Configs written with scaffolders.yml keys work unchanged. A previously generated `agents.yml` is not rewritten; re-running `/lp-define` adds the Python reviewer for `django` and `fastapi` projects.
 
+### 10.design: the design section of .launchpad/config.yml
+
+`plugin-config-loader.py` reads an optional `design:` mapping. Its three keys configure the optional external design tools; LaunchPad bundles none of them.
+
+| Key                 | Values                                             | Default |
+| ------------------- | -------------------------------------------------- | ------- |
+| `canvas`            | `paper`, `figma`, `none`                           | `none`  |
+| `reference_capture` | `auto`, `rea`, `browser`, `fetch`, `off`           | `auto`  |
+| `paper_file`        | any string (the Paper file of the design specimen) | `""`    |
+
+Loader rules:
+
+- `load()` always returns a `design` key with all three keys. A missing config file, a missing `design:` key or a null `design:` gives the defaults with no error.
+- A `design:` value that is not a mapping gives the defaults and adds `design: expected mapping` to `__errors__`.
+- An enum key holding one of its values is loaded. YAML reads an unquoted `off` (or `no`) as false, so false under `reference_capture` loads as `"off"`. Any other value of either enum key, YAML booleans included, keeps the default and adds `design.<key>=<repr>: expected <a|b|c>`.
+- `paper_file`: a string is loaded and null gives `""`; any other value keeps the default and adds `design.paper_file=<repr>: expected string`.
+- Unknown keys inside `design:` are ignored.
+- CLI: `--section design` prints the block, `--section all` includes it, `--get-config-value design.<key>` reads one key, and `--strict` exits 1 on a `design` error as for any section.
+
+The `design` section is not part of the scaffold-decision or bootstrap-manifest schemas and changes neither envelope.
+
 ## 11. Stack catalog (v2.0 — 10 entries)
 
 **Layer 3 catalog cut (feasibility P1-1 + scope cluster 7)**: catalog reduced from 15 → 10 entries, deferring 5 stacks to v2.1 (sveltekit, elysia, phoenix-liveview, convex, flutter). Rationale: 22-34 week solo dev calendar with branch drift risk + 5-7 hour per-stack adapter+walkthrough cost. Cutting 5 saves ~25-35h while preserving all 4 product pillars (frontend content, frontend app, backend Python, backend MVC, backend managed, mobile-via-Expo).
