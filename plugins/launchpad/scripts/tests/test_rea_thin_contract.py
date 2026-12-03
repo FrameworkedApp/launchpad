@@ -273,13 +273,23 @@ def test_contract_wired_file_holds_its_pinned_phrase(relpath: str, phrase: str) 
 
 
 EFFECT_COLOUR_PHRASE = "an effect colour comes from the user's own media or answers when they supply one"
+TOKEN_DEFAULT_SCOPE = {
+    "commands/lp-shape-section.md": (
+        "A default of this project's tokens over the reference's values covers the blueprint's "
+        "Visual spec and Layout values only; Effect recipe settings keep their observed values"
+    ),
+    "commands/lp-plan.md": (
+        "Effect recipe settings, motion timings and easing are never snapped, even under a "
+        "default of this project's tokens over the reference's values"
+    ),
+}
 
 
-@pytest.mark.parametrize("relpath", ["commands/lp-shape-section.md", "commands/lp-plan.md"])
-def test_contract_effect_recipe_settings_stay_outside_the_token_default(relpath: str) -> None:
+@pytest.mark.parametrize(("relpath", "scope"), sorted(TOKEN_DEFAULT_SCOPE.items()))
+def test_contract_token_default_scope_and_effect_colour_source(relpath: str, scope: str) -> None:
     text = (PLUGIN / relpath).read_text(encoding="utf-8")
+    assert scope in text
     assert EFFECT_COLOUR_PHRASE in text
-    assert "Effect recipe settings" in text
 
 
 def test_contract_shape_section_template_carries_untrusted_sentence() -> None:
