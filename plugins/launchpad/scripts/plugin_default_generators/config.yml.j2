@@ -1,4 +1,4 @@
-# .launchpad/config.yml — seeded by /lp-define from detected stack
+# .launchpad/config.yml: seeded by /lp-define from detected stack
 #
 # Sections: stacks (v2.1 top-level array of detected stack ids), pipeline
 # (stage toggles), commands (shell invocations), paths (canonical
@@ -54,14 +54,14 @@ paths:
   launchpad_dir: ".launchpad"
 
 # Overwrite behavior for /lp-define when rescaffolding
-# skip    — never overwrite
-# prompt  — interactive per-file menu (default)
-# force   — overwrite without asking
+# skip: never overwrite
+# prompt: interactive per-file menu (default)
+# force: overwrite without asking
 overwrite: prompt
 
 # Audit log for autonomous-mode invocations
-# committed: false  — gitignored (per-user debug log, recommended)
-# committed: true   — tracked in git (team PR visibility; causes merge conflicts)
+# committed: false (gitignored: per-user debug log, recommended)
+# committed: true (tracked in git: team PR visibility; causes merge conflicts)
 audit:
   committed: false
 
