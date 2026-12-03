@@ -5,9 +5,12 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import posixpath
 import re
+import shlex
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,6 +39,9 @@ SEMVER = re.compile(
     r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", re.ASCII
 )
 SHA = re.compile(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})")
+NOTES_DIR = "docs/releases"
+NOTE_LINK = re.compile(r"\]\(([^)\s]*)")
+URL_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
 
 
 class Refusal(Exception):
@@ -56,7 +62,7 @@ def execute(
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise Refusal(
-            f"{argv[0]} could not complete. Repair the tool or connection and retry."
+            f"{shlex.join(argv)} could not complete. Repair the tool or connection and retry."
         ) from exc
 
 
@@ -64,9 +70,10 @@ def command(argv: list[str], root: Path | None = None) -> str:
     result = execute(argv, root)
     if result.returncode:
         # Do not echo subprocess diagnostics: authentication errors can contain
-        # credentials, and public workflow logs must not expose them.
+        # credentials, and public workflow logs must not expose them. The command
+        # line is echoed, so argv must never carry a secret or a notes body.
         raise Refusal(
-            f"{argv[0]} {argv[1]} failed. Repair access or repository state and retry."
+            f"{shlex.join(argv)} failed. Repair access or repository state and retry."
         )
     return result.stdout.strip()
 
@@ -105,7 +112,70 @@ def current_version(root: Path) -> str:
 
 
 def error(message: str) -> None:
-    print(f"::error::{message}", file=sys.stderr)
+    escaped = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    print(f"::error::{escaped}", file=sys.stderr)
+
+
+def note_link(target: str) -> tuple[str, str] | None:
+    """Resolve a relative release notes link to its repository path and fragment."""
+    if not target or URL_SCHEME.match(target) or target.startswith(("#", "/")):
+        return None
+    path = target.partition("#")[0]
+    resolved = posixpath.normpath(f"{NOTES_DIR}/{path}")
+    if resolved == ".." or resolved.startswith("../"):
+        raise ValueError(
+            f"Release notes link {target} leaves the repository. Fix the link."
+        )
+    return resolved, target[len(path) :]
+
+
+def image_ends(text: str) -> set[int]:
+    """Return the index of each ']' that closes an image's '![' text, in one pass."""
+    opened: list[int] = []
+    ends = set()
+    for index, char in enumerate(text):
+        if char == "[":
+            opened.append(index)
+        elif char == "]" and opened:
+            start = opened.pop()
+            if start and text[start - 1] == "!":
+                ends.add(index)
+    return ends
+
+
+def release_body(text: str, repository: str, tag: str) -> str:
+    """Pin relative links in release notes to the release tag."""
+    images = image_ends(text)
+
+    def rewrite(match: re.Match[str]) -> str:
+        link = note_link(match[1])
+        if link is None:
+            return match[0]
+        path, suffix = link
+        kind = "raw" if match.start() in images else "blob"
+        return f"](https://github.com/{repository}/{kind}/{tag}/{path}{suffix}"
+
+    return NOTE_LINK.sub(rewrite, text)
+
+
+def note_link_errors(root: Path, text: str) -> list[str]:
+    errors = []
+    try:
+        for match in NOTE_LINK.finditer(text):
+            link = note_link(match[1])
+            if link is None:
+                continue
+            try:
+                present = (root / link[0]).exists()
+            except OSError:
+                present = False
+            if not present:
+                errors.append(
+                    f"Release notes link {match[1]} is not in the repository. Fix the link."
+                )
+    except ValueError as exc:
+        errors.append(str(exc))
+    return errors
 
 
 def higher_tag(version: str, tags: list[str]) -> str | None:
@@ -142,16 +212,21 @@ def checks(root: Path) -> int:
     # Invalid versions still receive the other diagnostics, without allowing a
     # manifest value to escape the release notes directory.
     if version is not None and re.fullmatch(r"[\w.+-]+", version, re.ASCII):
-        notes = root / "docs" / "releases" / f"v{version}.md"
+        notes = root / NOTES_DIR / f"v{version}.md"
         try:
             text = notes.read_text(encoding="utf-8")
             if not re.search(r"^# ", text, re.MULTILINE):
                 errors.append(
                     "Release notes need a '# ' heading. Add the release heading."
                 )
+            errors.extend(note_link_errors(root, text))
         except OSError:
             errors.append(
                 f"Release notes docs/releases/v{version}.md are missing. Add them."
+            )
+        except UnicodeError:
+            errors.append(
+                f"Release notes docs/releases/v{version}.md are unreadable. Restore them and retry."
             )
     else:
         errors.append(
@@ -307,9 +382,20 @@ def validate_commit(root: Path, sha: str, version: str, state: RemoteState) -> N
                 )
 
 
+def plan_output(text: str) -> None:
+    destination = os.environ.get("GITHUB_OUTPUT")
+    if destination:
+        with Path(destination).open("a", encoding="utf-8") as handle:
+            handle.write(text)
+    else:
+        print(text, end="")
+
+
 def plan(root: Path) -> int:
     version = current_version(root)
     tag = f"v{version}"
+    # The failure report titles its issue from these, even when plan refuses.
+    plan_output(f"version={version}\ntag={tag}\n")
     state = remote_state(root, tag)
     done = (
         state.tag is not None
@@ -323,13 +409,7 @@ def plan(root: Path) -> int:
         else release_sha(root, os.environ.get("GITHUB_SHA"))
     )
     validate_commit(root, sha, version, state)
-    output = f"version={version}\ntag={tag}\nsha={sha}\ndone={str(done).lower()}\n"
-    destination = os.environ.get("GITHUB_OUTPUT")
-    if destination:
-        with Path(destination).open("a", encoding="utf-8") as handle:
-            handle.write(output)
-    else:
-        print(output, end="")
+    plan_output(f"sha={sha}\ndone={str(done).lower()}\n")
     return 0
 
 
@@ -382,7 +462,23 @@ def publish(root: Path) -> int:
             raise Refusal(
                 "stable has diverged. The maintainer must repair stable before retrying."
             )
-    # All state rows have been validated before the first write.
+    body = None
+    if state.release == "absent":
+        repository = os.environ.get("GITHUB_REPOSITORY")
+        if not repository:
+            raise Refusal(
+                "GITHUB_REPOSITORY is not set. Run publish from the release workflow."
+            )
+        try:
+            notes = (root / NOTES_DIR / f"{tag}.md").read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as exc:
+            raise Refusal(
+                f"Release notes {NOTES_DIR}/{tag}.md are unreadable. Restore them and retry."
+            ) from exc
+        try:
+            body = release_body(notes, repository, tag)
+        except ValueError as exc:
+            raise Refusal(str(exc)) from exc
     if state.tag is None:
         live_tags = []
         for line in git(root, "ls-remote", "--tags", "origin").splitlines():
@@ -394,31 +490,36 @@ def publish(root: Path) -> int:
         highest = higher_tag(version, live_tags)
         if tag not in live_tags and highest:
             raise Refusal(version_ceiling_message(version, highest))
+        # All state rows have been validated before the first write.
         git(root, "tag", "-a", tag, "-m", f"LaunchPad {tag}", sha)
         git(root, "push", "origin", f"refs/tags/{tag}")
-    if state.release == "absent":
-        for attempt in range(3):
-            require_live_tag(root, tag, sha)
-            try:
-                command(
-                    [
-                        "gh",
-                        "release",
-                        "create",
-                        tag,
-                        "--verify-tag",
-                        "--title",
-                        f"LaunchPad {tag}",
-                        "--notes-file",
-                        f"docs/releases/{tag}.md",
-                    ],
-                    root,
-                )
-                break
-            except Refusal:
-                if attempt == 2:
-                    raise
-                time.sleep(10)
+    if body is not None:
+        with tempfile.TemporaryDirectory(prefix="release-notes-") as directory:
+            # A file keeps the body out of failure messages, which echo the command.
+            notes_file = Path(directory) / f"{tag}.md"
+            notes_file.write_text(body, encoding="utf-8")
+            for attempt in range(3):
+                require_live_tag(root, tag, sha)
+                try:
+                    command(
+                        [
+                            "gh",
+                            "release",
+                            "create",
+                            tag,
+                            "--verify-tag",
+                            "--title",
+                            f"LaunchPad {tag}",
+                            "--notes-file",
+                            str(notes_file),
+                        ],
+                        root,
+                    )
+                    break
+                except Refusal:
+                    if attempt == 2:
+                        raise
+                    time.sleep(10)
     if move_stable:
         require_live_tag(root, tag, sha)
         git(root, "push", "origin", f"{sha}:refs/heads/stable")

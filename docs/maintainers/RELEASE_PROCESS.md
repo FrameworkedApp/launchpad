@@ -16,7 +16,7 @@ The lane has five parts, each with a specific role in this repository:
 - **Required PR check** (`.github/workflows/version-guard.yml`): runs the same release checks when a PR changes the version. A PR that changes shipped files without a version bump fails unless it has the `no-release` label.
 - **Main ruleset** (GitHub ruleset `main`): squash-only merges, linear history and required checks including `version-guard`. Whoever can merge to `main` can release.
 - **Protected stable branch** (`stable`, protected by the `protect-stable` ruleset): the workflow only fast-forwards it and never moves it back. The marketplace installs from this branch.
-- **Notes file** (`docs/releases/vX.Y.Z.md`): hand-written and required before merge; its content becomes the GitHub release body.
+- **Notes file** (`docs/releases/vX.Y.Z.md`): hand-written and required before merge; its content becomes the GitHub release body. Inline relative links and images in it are pinned to the tag when the lane publishes; write any other link, including a `/`-rooted one, as a full URL (same-page `#anchor` links work as written).
 
 The shared logic lives in `plugins/launchpad/scripts/plugin-release-lane.py`, with subcommands `checks`, `plan`, `publish` and `pr-guard`.
 
@@ -110,7 +110,7 @@ Freshness remains advisory on ordinary PRs. It blocks version-bump PRs even when
 
 ### 3. Open the PR and pass the release checks
 
-`version-guard` runs on every PR to `main`, including label changes. Both manifests must agree. When the Claude manifest version differs from the PR base, the guard runs the release checks: plain semver, matching manifests, notes with a heading, a version higher than existing plain-semver tags when its tag is absent, then version coherence, leakage and both freshness checks. An existing version tag skips the higher-version check so recovery and reverting a failed bump remain possible. When the version changes to an existing tag, the guard also requires `no-release` for shipped-file changes other than the two manifests; reverting only the manifests or changing only excluded test-folder files passes without the label.
+`version-guard` runs on every PR to `main`, including label changes; re-running an older guard run reuses its old labels. If PyPI is down, `version-guard` fails on every PR: re-run it when the outage ends. Both manifests must agree. When the Claude manifest version differs from the PR base, the guard runs the release checks: plain semver, matching manifests, notes with a heading, a version higher than existing plain-semver tags when its tag is absent, then version coherence, leakage and both freshness checks. An existing version tag skips the higher-version check so recovery and reverting a failed bump remain possible. When the version changes to an existing tag, the guard also requires `no-release` for shipped-file changes other than the two manifests; reverting only the manifests or changing only excluded test-folder files passes without the label.
 
 ### 4. Review and complete the manual Codex checks
 
@@ -180,17 +180,24 @@ Two states require maintainer intervention before retrying:
 - `stable` has diverged from the release commit. Repair `stable`; the lane never forces it or moves it back.
 - A draft release exists for the tag. Publish or delete that draft; the lane never edits or publishes a release it did not create.
 
-A tag off `main` or holding another manifest version is also refused and never moved by the lane. The maintainer must repair that tag state. A tagged version that can no longer pass its checks, such as one with stale freshness dates, is abandoned by releasing the next patch.
+A tag off `main` or holding another manifest version is also refused and never moved by the lane. The maintainer must repair that tag state: abandon the version and release the next patch, or have an admin briefly lift the `protect-release-tags` ruleset, delete the tag, restore the ruleset, then recreate the tag by the manual recovery path. A release whose tag was deleted needs only the tag recreated at the release's commit by the manual recovery path; creating a tag needs no ruleset lift. A tagged version that can no longer pass its checks, such as one with stale freshness dates, is abandoned by releasing the next patch. A tag left unpublished after `main` moves to a higher version stays unpublished; publish it by hand from its notes with links pinned to the tag, or leave it.
 
 Queue order is not guaranteed. If two bumps merge within minutes and the higher version releases first, the lower version is skipped: its code is already on `stable`, so nothing is lost. Close its failure issue by hand. Waiting for the first `release` run before merging the next bump avoids this case.
 
 ## Manual recovery path
 
-Manual tagging is recovery only. The unchanged `v2-release.yml` workflow has its own older checks, including requiring the tag's commit to equal the current `main` head. A maintainer can hand-push an annotated tag for that commit:
+Manual tagging is recovery only. The unchanged `v2-release.yml` workflow has its own older checks, including requiring the tag's commit to equal the current `main` head, but it runs them only after the tag push. Check out the release commit and run `python plugins/launchpad/scripts/plugin-release-lane.py checks` first. Before tagging, set `VERSION` and `RELEASE_SHA`, fetch `main`, and run the checks below: the commit is the one checked out, is on `main`, and both manifests hold the version. The chain stops at the first failed check; nothing is tagged or pushed unless every check passes. If it stops at the first link with no message, `RELEASE_SHA` is not the full SHA of the checked-out commit.
 
 ```bash
-git tag -a vX.Y.Z -m "LaunchPad vX.Y.Z" <release-commit>
-git push origin refs/tags/vX.Y.Z
+VERSION=X.Y.Z
+RELEASE_SHA=replace-with-full-main-commit-sha
+git fetch origin main
+test "$(git rev-parse HEAD)" = "$RELEASE_SHA" && \
+git merge-base --is-ancestor "$RELEASE_SHA" origin/main && \
+  git show "$RELEASE_SHA:plugins/launchpad/.claude-plugin/plugin.json" | python3 -c 'import json, sys; sys.exit(json.load(sys.stdin).get("version") != sys.argv[1])' "$VERSION" && \
+  git show "$RELEASE_SHA:plugins/launchpad/.codex-plugin/plugin.json" | python3 -c 'import json, sys; sys.exit(json.load(sys.stdin).get("version") != sys.argv[1])' "$VERSION" && \
+  git tag -a "v$VERSION" -m "LaunchPad v$VERSION" "$RELEASE_SHA" && \
+  git push origin "refs/tags/v$VERSION"
 ```
 
 The tag push runs `verify-v2-ship`, then promotes `stable` if those checks pass. For a transient failure, rerun the original tag-push run's failed jobs so promotion remains eligible. A manual dispatch of `v2-release.yml` verifies only and never promotes. The next `release` run, dispatched from `main` or triggered by its next push, publishes the GitHub release and finishes any remaining promotion. Use the [OPERATIONS §7 recovery procedure](../architecture/SCAFFOLD_OPERATIONS.md#7-rollback-procedure-layer-2-f-11--p1-4--layer-3-simplicity-p1-e--scope-p1-2--product-p2-1-compressed) for the older verification path.

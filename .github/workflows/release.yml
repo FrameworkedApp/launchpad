@@ -49,6 +49,7 @@ jobs:
           RELEASE_SHA: ${{ steps.plan.outputs.sha }}
           EVENT_SHA: ${{ github.sha }}
         run: |
+          set -euo pipefail
           if [ "$RELEASE_SHA" != "$EVENT_SHA" ]; then
             git checkout --detach "$RELEASE_SHA"
           fi
@@ -56,6 +57,7 @@ jobs:
       - name: Install vendored deps
         if: steps.plan.outputs.done != 'true'
         run: |
+          set -euo pipefail
           PSUTIL_PIN=$(cat plugins/launchpad/scripts/_vendor/PSUTIL_VERSION)
           PYYAML_PIN=$(cat plugins/launchpad/scripts/_vendor/PYYAML_VERSION)
           python -m pip install --upgrade pip
@@ -83,6 +85,7 @@ jobs:
           RELEASE_SHA: ${{ needs.verify.outputs.sha }}
           EVENT_SHA: ${{ github.sha }}
         run: |
+          set -euo pipefail
           cp plugins/launchpad/scripts/plugin-release-lane.py "$RUNNER_TEMP/plugin-release-lane.py"
           if [ "$RELEASE_SHA" != "$EVENT_SHA" ]; then
             git checkout --detach "$RELEASE_SHA"
@@ -102,18 +105,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: read
       issues: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-
       - name: Open or update the release failure issue
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          TAG: ${{ needs.verify.outputs.tag }}
           RELEASE_SHA: ${{ needs.verify.outputs.sha }}
           EVENT_SHA: ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -121,19 +119,11 @@ jobs:
           PUBLISH_RESULT: ${{ needs.publish.result }}
         run: |
           set -euo pipefail
-          TITLE=$(python3 - <<'PY'
-          import json
-          import re
-          try:
-              with open('plugins/launchpad/.claude-plugin/plugin.json') as handle:
-                  version = json.load(handle)['version']
-              if not isinstance(version, str) or not re.fullmatch(r'(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)', version):
-                  raise ValueError('invalid version')
-              print(f'Release v{version} failed')
-          except (OSError, ValueError, KeyError, TypeError):
-              print('Release failed (version unreadable)')
-          PY
-          )
+          if [ -n "$TAG" ]; then
+            TITLE="Release $TAG failed"
+          else
+            TITLE='Release failed (version unreadable)'
+          fi
           BODY_FILE="$RUNNER_TEMP/release-failure-body.md"
           printf 'Run: %s\nCommit: %s\nRelease commit: %s\nverify: %s\npublish: %s\n' \
             "$RUN_URL" "$EVENT_SHA" "${RELEASE_SHA:-unresolved}" "$VERIFY_RESULT" "$PUBLISH_RESULT" > "$BODY_FILE"
