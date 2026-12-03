@@ -164,14 +164,14 @@ The options tables below are starting points. Adapt them based on prior answers 
 **IMPORTANT — Design References:** For any visual question (DS-0 through DS-8), the user may provide a **product name** or **URL** instead of (or alongside) a direct answer. Handle each case:
 
 - **Product name** (e.g., "I like Linear's typography" or "Stripe's color palette"): Use your existing knowledge of that product's design language. Propose specific values (hex codes, font names, spacing values) based on what you know, and confirm with the user.
-- **URL** (e.g., "https://example.com — I like their color scheme"): Use WebFetch to crawl the page. Extract CSS custom properties (`--color-*`, `--font-*`), `font-family` declarations, hex/rgb color values from stylesheets, and `<meta name="theme-color">` tags. Propose extracted values to the user for confirmation. If extraction is partial, say what was found and ask the user to fill gaps.
+- **URL** (e.g., "https://example.com, I like their color scheme"): Run `/lp-rea-study <url> <part>`, where the part is what the user named on that page (add `--refresh` when the user asks to study it again). Propose values from the blueprint's observed values for the user to confirm, and cite the blueprint path in the Design References table. If the study is skipped, treat the URL like a product name and ask rather than guess. After a Step 3b import, values the source owns stay read-only (the Ownership rule): a study never changes them.
 - **Multiple references** (e.g., "Linear for typography, Stripe for colors"): Extract from each reference independently and compose the answers. Note the sources in the design system doc for future reference.
 
 Add this note to every visual question (DS-0 through DS-8):
 
 ```
 You can also name a product you admire (e.g., "Like Linear") or paste a URL and
-I'll extract the relevant design values from it.
+say which part you mean, and I'll study that part for design values.
 ```
 
 ---

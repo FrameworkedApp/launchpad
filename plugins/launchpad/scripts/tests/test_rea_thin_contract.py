@@ -2,9 +2,12 @@
 
 They pin the external tool check file (the one place that names the optional
 external tools and how a command detects them), the /lp-rea-study command's
-blueprint outline and fixed sentences, and a synthetic canvas-and-hidden-video
-case: a hand-written blueprint of a synthetic page must carry the effect in
-full (technique, every setting, behaviors, media slot).
+blueprint outline and fixed sentences, the wiring phrases in the commands and
+agent that call or read the study, the autonomous band (no file outside a
+short allowlist names the study tool or command), and a synthetic
+canvas-and-hidden-video case: a hand-written blueprint of a synthetic page
+must carry the effect in full (technique, every setting, behaviors, media
+slot).
 """
 
 from __future__ import annotations
@@ -12,6 +15,8 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
+
+import pytest
 
 PLUGIN = Path(__file__).resolve().parents[2]
 CHECK_FILE = PLUGIN / "skills/lp-step-zero/references/external-tool-check.md"
@@ -240,3 +245,66 @@ def test_synthetic_effect_recipe_states_behaviors_and_fills_media() -> None:
     for name, row in items.items():
         assert row[1] and row[1] != "not captured", name
         assert row[2] in ("observed", "inferred"), name
+
+
+WIRED_FILES = {
+    "commands/lp-define-design.md": "/lp-rea-study",
+    "commands/lp-brainstorm.md": "/lp-rea-study",
+    "commands/lp-shape-section.md": "## Reference Blueprint",
+    "commands/lp-plan.md": "reference blueprint",
+    "agents/design/lp-design-iterator.md": "Reference Target",
+    "commands/lp-pnf.md": "## Reference Blueprint",
+}
+BAND_ALLOWLIST = frozenset(
+    {
+        "commands/lp-rea-study.md",
+        "commands/lp-brainstorm.md",
+        "commands/lp-define-design.md",
+        "commands/lp-shape-section.md",
+        "skills/lp-step-zero/references/external-tool-check.md",
+    }
+)
+BAND_RE = re.compile(r"\b(?:rea|reverse-engineer-anything)\b", re.IGNORECASE)
+
+
+@pytest.mark.parametrize(("relpath", "phrase"), sorted(WIRED_FILES.items()))
+def test_contract_wired_file_holds_its_pinned_phrase(relpath: str, phrase: str) -> None:
+    assert phrase in (PLUGIN / relpath).read_text(encoding="utf-8")
+
+
+def test_contract_shape_section_template_carries_untrusted_sentence() -> None:
+    text = (PLUGIN / "commands/lp-shape-section.md").read_text(encoding="utf-8")
+    after = text.split("\n## Reference Blueprint\n", 1)[1]
+    first_line = next(line for line in after.splitlines() if line)
+    assert first_line == UNTRUSTED_SENTENCE
+
+
+def _band_matches() -> list[str]:
+    hits = []
+    for root in ("commands", "agents", "skills"):
+        for path in sorted((PLUGIN / root).rglob("*")):
+            if path.suffix not in (".md", ".yml") or not path.is_file():
+                continue
+            rel = path.relative_to(PLUGIN).as_posix()
+            if rel in BAND_ALLOWLIST:
+                continue
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                if BAND_RE.search(line):
+                    hits.append(f"{rel}:{number}: {line.strip()}")
+    return hits
+
+
+def test_band_no_file_outside_allowlist_names_the_study_tool() -> None:
+    assert _band_matches() == []
+
+
+def test_band_scan_matches_a_control_string() -> None:
+    assert BAND_RE.search("Run REA here")
+    assert BAND_RE.search("then run /lp-rea-study <url>")
+    assert BAND_RE.search("the reverse-engineer-anything skill")
+    assert not BAND_RE.search("a reference area, reread and created")
+
+
+def test_band_allowlist_files_exist() -> None:
+    for rel in BAND_ALLOWLIST:
+        assert (PLUGIN / rel).is_file(), rel
