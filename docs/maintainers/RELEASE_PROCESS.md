@@ -186,11 +186,11 @@ Queue order is not guaranteed. If two bumps merge within minutes and the higher 
 
 ## Manual recovery path
 
-Manual tagging is recovery only. The unchanged `v2-release.yml` workflow has its own older checks, including requiring the tag's commit to equal the current `main` head, but it runs them only after the tag push. Check out the release commit and run `python plugins/launchpad/scripts/plugin-release-lane.py checks` first. Before tagging, set `VERSION` and `RELEASE_SHA`, fetch `main`, and run the checks below: the commit is the one checked out, is on `main`, and both manifests hold the version. The chain stops at the first failed check; nothing is tagged or pushed unless every check passes.
+Manual tagging is recovery only. The unchanged `v2-release.yml` workflow has its own older checks, including requiring the tag's commit to equal the current `main` head, but it runs them only after the tag push. Check out the release commit and run `python plugins/launchpad/scripts/plugin-release-lane.py checks` first. Before tagging, set `VERSION` and `RELEASE_SHA`, fetch `main`, and run the checks below: the commit is the one checked out, is on `main`, and both manifests hold the version. The chain stops at the first failed check; nothing is tagged or pushed unless every check passes. If it stops at the first link with no message, `RELEASE_SHA` is not the full SHA of the checked-out commit.
 
 ```bash
 VERSION=X.Y.Z
-RELEASE_SHA=replace-with-main-commit-sha
+RELEASE_SHA=replace-with-full-main-commit-sha
 git fetch origin main
 test "$(git rev-parse HEAD)" = "$RELEASE_SHA" && \
 git merge-base --is-ancestor "$RELEASE_SHA" origin/main && \
