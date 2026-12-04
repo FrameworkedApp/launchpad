@@ -14,10 +14,6 @@ Read the row's config key with `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/plugin-co
 
 Apply the row's "Present when" test. Hosts may defer their tool lists: when the tool is not in the visible list, run the host's tool search for the name ending before calling the tool absent. Match by the end of the tool name, never by a host prefix, because prefixes differ between hosts and install routes.
 
-## Readiness
-
-Apply the row's "Ready when" test: one cheap call, usually the first real call of the step. A tool that is present but does not answer is treated as absent for this run.
-
 ## Interactivity
 
 Skip the tool when either of these holds:
@@ -26,6 +22,10 @@ Skip the tool when either of these holds:
 - the `CI` environment variable is set to anything other than empty, `0` or `false` (any letter case).
 
 These tools open pages and ask the user questions, so they run only in interactive sessions.
+
+## Readiness
+
+Apply the row's "Ready when" test: one cheap call, usually the first real call of the step. A tool that is present but does not answer is treated as absent for this run.
 
 ## On failure
 
