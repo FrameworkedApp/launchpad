@@ -8,6 +8,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 Tracked in [ROADMAP.md](ROADMAP.md). v2.1.x candidates carrying forward from v2.2.0: BL-365 (parallelize preflight probe dispatch + short-TTL cache), BL-367 (programmatic GitHub-repo linkage verification for provider project probes), BL-368 (DNS `dig +short --` sentinel bug), and BL-366 (18-item preflight polish). The v2.2 series lands the 15 operational/security infrastructure surfaces deferred from v2.0, plus BL-374 (TypeScript 5.x -> 6.x upgrade audit, seeded by v2.1.9), BL-375 (Prisma 6.x -> 7.x upgrade audit, seeded by v2.1.10), BL-377 through BL-385 (CI gate correctness, freshness-contract enforcement, lint parity, and scaffolder catalog follow-ups), BL-386 through BL-395 (Codex follow-ups), plus the 10 deferred stacks. See `docs/tasks/BACKLOG.md` for full scope.
 
+## [v2.6.0]
+
+Reference study. `/lp-rea-study` studies one part of an existing web page with REA (code side) and a browser tool (visual side) and writes a reference blueprint that `/lp-shape-section` and `/lp-plan` build from in the project's own design system. LaunchPad bundles neither tool.
+
+### For LaunchPad users
+
+- **Study a part of a page.** `/lp-rea-study <url> [the part] [--refresh]` runs in interactive sessions only. It prints an install line and a skip line for each missing tool and studies with what is installed, or reads the static HTML and CSS when neither is. The blueprint at `docs/ui/references/<slug>.md` records structure, layout per breakpoint, a visual spec mapped to the project's tokens, behavior and motion, an effect recipe for canvas or video, assets, fidelity targets and a copy boundary. An existing blueprint is reused unless `--refresh` is given.
+- **Config.** `design.reference_capture` takes `auto` (the default), `rea`, `browser`, `fetch` or `off`.
+- **Wiring.** `/lp-brainstorm` and `/lp-define-design` run the study when you type a page URL and name the part to model. `/lp-shape-section <name> modeled after <url or blueprint path>` records the reference in the spec, and `/lp-pnf`, `/lp-plan` and `lp-design-iterator` read blueprints only from the reference folders.
+- **Safety.** Reads and writes resolve inside unlinked reference folders, the evidence folder must be ignored by git before any capture, recorded URLs drop userinfo, query string and fragment and redact token-like path segments, and script files are searched without a shell. Known limits are listed in pull request #265.
+- **Documentation.** README, Methodology and How It Works now cover the design system import (v2.5.0) and the reference study: what each is, why it works the way it does, and how to run it.
+
+### Plugin-internal changes
+
+- **Shared external tool check.** `skills/lp-step-zero/references/external-tool-check.md` covers the config gate, presence, interactivity and readiness of an outside tool.
+- **Config loader.** `plugin-config-loader.py` reads and validates the `design` block, which also seeds `canvas` and `paper_file` for a later change. `SCAFFOLD_HANDSHAKE.md` records the block.
+- **Tests.** `test_rea_thin_contract.py`, `test_config_design_block.py` and `test_config_loader_design.py`, plus a synthetic fixture page with its expected blueprint.
+- **Release lane.** Relative links and images in release notes are pinned to the tag on publish, `checks` refuses links that leave the repository or name a missing file and names unreadable notes, `publish` validates before its first write, failures name their command and ref, and multi-line workflow steps run with `set -euo pipefail`.
+
 ## [v2.5.0]
 
 Design system import. `/lp-define-design` can take in a design system made elsewhere, through a published contract with a version, and still builds one from its interview when there is nothing to import. LaunchPad then checks code against whichever system the project has.

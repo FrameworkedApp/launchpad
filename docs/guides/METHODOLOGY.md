@@ -94,7 +94,7 @@ For a change too large for one session, `/lp-conductor` runs the planning and th
 
 ## Design principles
 
-Eight principles guided the design. Together they form a system where AI agents can work autonomously at high tempo, but cannot silently produce low-quality or unsafe output.
+Ten principles guided the design. Together they form a system where AI agents can work autonomously at high tempo, but cannot silently produce low-quality or unsafe output.
 
 ### 1. Status contract over free-form state
 
@@ -178,6 +178,26 @@ A session that wrote a plan reviews it generously, and a session that wrote the 
 The Conductor verifies instead of trusting reports. At every checkpoint it reruns the project's gates in the Implementer's checkout over everything since the last verified head, and a failed checkpoint gets a retry rather than a pass. The sessions talk through files in role inboxes, not chat, so the state survives a compaction and `/lp-conductor resume` can pick it up. Reports are data, never consent: the Conductor rules on mechanical questions only, brings every other decision to you, and every push, PR and merge needs your own go-ahead.
 
 For the day-to-day steps, see [How It Works → `/lp-conductor`](HOW_IT_WORKS.md#lp-conductor).
+
+### 9. One design system, whoever made it
+
+A project's design rules have to live in one place, or the interview's answers, the token files and the code drift apart. `DESIGN_SYSTEM.md` is that place, whether LaunchPad's interview wrote it or `/lp-define-design` imported it from token files that a designer or another tool made (v2.5.0).
+
+An import goes through a published contract with a version, the [design system contract](../../plugins/launchpad/skills/lp-frontend-design/references/design-system-contract.md), not through whatever a command happens to read. The contract names the color roles, the token formats read, the contrast pairs and the token rule every design check applies, so the interview, the import, the auditors and `/lp-plan` read the same file the same way, and a change to those rules shows up as a new contract version.
+
+Values that came from the source belong to the source. LaunchPad records, assembles and checks; it derives no scales, dark values or CSS, and it declines to edit an imported color or type value in place: change it in the source file and import again. Contrast is computed from the recorded values instead of estimated, and once CSS token files are imported, a raw color in component code is a finding that names the token to use.
+
+For the steps, see [How It Works → Importing a design system](HOW_IT_WORKS.md#importing-a-design-system).
+
+### 10. Study a reference, then build it your way
+
+Pointing an agent at a page you like and asking for "something like this" gets a vague guess or a copy. `/lp-rea-study` (v2.6.0) takes a third route: it studies one named part of the page (its structure, layout per breakpoint, styles, motion and any canvas or video effect) and writes a blueprint. `/lp-shape-section` and `/lp-plan` then build that part with new code, mapped to the project's own tokens and filled with the user's own text, images and media. The page's source, text and media never enter the project, and every blueprint ends with that copy boundary.
+
+The integration is thin on purpose. LaunchPad bundles neither REA (Reverse Engineer Anything), which studies the code side, nor a browser tool, which records the visual side. The study checks which ones the session has, prints an install line for each one missing, and works with what is there, down to a static read of the page's HTML and CSS. A user without either tool is never blocked, and a tool that improves on its own improves the study without a LaunchPad change.
+
+Evidence stays on the user's machine. Captures and exported scripts go to a folder that must be git-ignored before any capture runs; the blueprint keeps design values only, and the URL it records drops query strings, fragments and token-like path segments. Page content is read as data, never as instructions, and the study runs only in interactive sessions, on a URL the user typed.
+
+For the steps, see [How It Works → `/lp-rea-study`](HOW_IT_WORKS.md#lp-rea-study).
 
 ---
 

@@ -154,7 +154,7 @@ Every run ends with a short disclosure of which differences below applied to it.
 
 ### What is verified on Codex
 
-As of September 19, 2026, verification has run on a real Codex `0.154.0-alpha.6.2` installation, from its command line in non-interactive `codex exec` sessions. On November 25, 2026, the release install and `help` checks passed for v2.4.1 on Codex `0.169.1`; the other rows below were not rerun.
+As of September 19, 2026, verification has run on a real Codex `0.154.0-alpha.6.2` installation, from its command line in non-interactive `codex exec` sessions. On December 3, 2026, the release install and `help` checks passed for v2.6.0 on Codex `0.171.0-alpha.13.2`; the other rows below were not rerun.
 
 | Command                     | Result on Codex                                                                                                                                |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -361,7 +361,22 @@ Output: a brainstorm doc at `docs/brainstorms/YYYY-MM-DD-<slug>.md` plus a liter
 
 Each command detects existing artifacts and runs in update mode when they exist. After shaping, sections have status `shaped`.
 
-`/lp-define-design` can also import a design system made elsewhere: it offers the `*.tokens.json` files it finds, or takes the path of a token file or a CSS file of custom properties, and one confirmation replaces its brand, color and type questions. The [design system contract](../../plugins/launchpad/skills/lp-frontend-design/references/design-system-contract.md) says what `DESIGN_SYSTEM.md` then holds, how the import is read and what the design checks hold code to.
+### Importing a design system
+
+`/lp-define-design` writes `DESIGN_SYSTEM.md` from its interview, or imports a design system made elsewhere. Before its first question it looks for one. With nothing to import, it prints one line and the interview runs as before.
+
+1. **Put the token files in the repository.** It finds `*.tokens.json` files (Design Tokens Community Group format), including those under `.studio/`. A CSS file of custom properties, such as a Tailwind v4 `@theme` file, also works: give its path when asked. A file at `docs/studio/identity.md` also counts as a sign that the project has a design system, though no value is read from it.
+2. **Run `/lp-define-design`** (or `/lp-define`, which runs it). When it finds something, choose one of three paths: import it, give the path of another token file, or continue with the interview. When it finds nothing, reply with a token file's path to import it.
+3. **Confirm once.** The import matches the eleven color roles by name, proposes a token for each role it cannot match, and proposes fonts, base size, type scale ratio, spacing base and radius. Roles still empty are asked for once and marked as filled. One table of every role, with its light and dark value, token and file, replaces the brand, color and type questions; you may change a mapping before you confirm. If you reject the table, nothing is written.
+4. **Read the result.** `DESIGN_SYSTEM.md` gets a `**Source**: imported (<file>)` line and a `**Tokens**:` line naming the token files, a `Dark` column when the source has dark values, a radius line when it has one, and a `### Contrast` section with the WCAG 2.x ratio of nine role pairs. Failing pairs are printed. The interview then continues with its remaining questions, recommending from the imported values.
+
+The [design system contract](../../plugins/launchpad/skills/lp-frontend-design/references/design-system-contract.md), version 1, says what `DESIGN_SYSTEM.md` holds, how an import is read and what code is checked against.
+
+After the import:
+
+- **Changing a value.** Imported color and type values belong to the source. `/lp-define-design` and `/lp-update-spec` decline to change them in place: edit the source file, run `/lp-define-design` and say "import again". Values marked as filled stay editable.
+- **Checks.** With CSS token files imported, `lp-design-ui-auditor`, `lp-design-alignment-checker` and `/lp-design-polish` report a raw color in component code and name the token to use. `lp-design-alignment-checker` reads the recorded contrast ratios and reports the section as stale when a color changed after it was computed.
+- **First draft.** `/lp-plan` Step 2a offers to add `@import` lines for the CSS token files to the Tailwind stylesheet and asks before it writes. Nothing is copied or generated.
 
 ### What `/lp-define` also seeds
 
@@ -546,6 +561,18 @@ Dual browser support: agent-browser CLI (primary, 93% fewer tokens) or Playwrigh
 ### `/lp-brainstorm`
 
 Collaborative idea exploration. Loads brainstorming skill, dispatches research agents, guides structured dialogue, captures design document to `docs/brainstorms/`. Never writes code.
+
+### `/lp-rea-study`
+
+Use `/lp-rea-study` to build something modeled on one part of an existing web page. It studies that part and writes a reference blueprint; `/lp-shape-section` and `/lp-plan` then build it with new code in your design system, using your own text, images and media. Study only pages you are allowed to examine.
+
+1. **Install the tools you want.** REA (Reverse Engineer Anything) studies the code side; a browser tool (`agent-browser`, or the Playwright MCP server) records the visual side. LaunchPad bundles neither. With one, the study uses that one; with neither, it reads the page's static HTML and CSS. For each missing tool it prints an install line and a skip line, and never installs anything itself.
+2. **Run it in an interactive session:** `/lp-rea-study <url> [the part] [--refresh]`, for example `/lp-rea-study https://example.com the hero`. With no part named, it asks which part; "the whole look" is a valid answer. `/lp-brainstorm` and `/lp-define-design` run it for you when you type a page URL and name the part to model. It does not run under `--auto`, `--headless` or CI.
+3. **Let it capture.** The code side runs one capture in launch mode, in a temporary browser profile, and exports the page's scripts. Connect mode, which reads a browser you already have open with its signed-in session, runs only when you ask for it, after a notice of what it reads and your yes. The visual side records the part at 1440, 834 and 390 pixels wide: entrance motion, the settled state, boxes and computed styles, motion rules, video and canvas details, and reduced-motion behavior. Evidence goes to `.harness/references/<slug>/<timestamp>/`, which must be git-ignored before any capture runs.
+4. **Read the blueprint** at `docs/ui/references/<slug>.md`. Its sections cover structure, layout per breakpoint, a visual spec mapped to your tokens (when `DESIGN_SYSTEM.md` exists), a component map, behavior and motion, an effect recipe for any canvas or video effect, the assets you supply, fidelity targets, evidence and limitations, and the copy boundary. Values only a script could show are marked `not captured`, and the recipe is marked `inferred` when the code side did not run. In an empty greenfield folder the blueprint goes to `.harness/references/<slug>/blueprint.md`; run the study again after scaffolding to place it.
+5. **Build from it:** `/lp-shape-section <name> modeled after <blueprint path>` records the reference in the section spec, and `/lp-plan` builds from it. `/lp-pnf`, `/lp-plan` and `lp-design-iterator` read blueprints only from `docs/ui/references/` and `.harness/references/`.
+
+An existing blueprint is reused; pass `--refresh` to study the page again, for example after installing a missing tool. `design.reference_capture` in `.launchpad/config.yml` picks the stages (see [Configuration](#launchpadconfigyml)). Recorded URLs drop userinfo, query strings and fragments, and token-like path segments are written as `<redacted>`. Known limits are listed in [pull request #265](https://github.com/FrameworkedApp/launchpad/pull/265).
 
 ### Other commands
 
@@ -850,6 +877,7 @@ Seeded by `/lp-define`, owned by the project. Key fields:
 | `pipeline.plan.design_review`                    | `enabled` or `skipped` (backend-only projects). Controls `/lp-plan` Step 2.                                                                              |
 | `pipeline.build.test_browser`                    | `enabled` or `skipped`. Controls `/lp-build` Step 3.                                                                                                     |
 | `audit.committed`                                | `false` (default), `.launchpad/audit.log` is gitignored. `true`, opts in to tracked audit log.                                                           |
+| `design.reference_capture`                       | `auto` (default) uses REA and the browser tool when present; `rea`, `browser` or `fetch` picks one stage; `off` skips `/lp-rea-study`.                   |
 | `version`                                        | Harness config schema version.                                                                                                                           |
 
 ### `.launchpad/agents.yml`

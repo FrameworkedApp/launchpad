@@ -111,6 +111,7 @@ Note the cwd difference: `pytest` and `pyright` run **from `plugins/launchpad/sc
 
 - [ ] Pre-commit hooks pass: `lefthook run pre-commit`
 - [ ] Code review pass: `/lp-review --headless` (specialist) + `/lp-review --headless --no-context` (blind) per Phase 2 mandatory dual-pass
+- [ ] Documentation trio: a new or changed user-facing command or tool updates README.md (what), docs/guides/METHODOLOGY.md (why) and docs/guides/HOW_IT_WORKS.md (how) together, in content, not only in counts.
 
 ---
 
