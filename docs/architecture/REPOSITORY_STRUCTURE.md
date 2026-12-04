@@ -145,7 +145,7 @@ docs/                                        # See Decision Tree (Section 6.1) f
 ├── articles/                                # Long-form research
 ├── consultants/                             # External consultant deliverables
 ├── eval/                                    # Evaluation results (front_end/, back_end/)
-├── ui/                                      # UI/UX design documentation
+├── ui/                                      # UI/UX design documentation; references/ holds reference blueprints
 ├── skills-catalog/                          # Skill index, usage tracking, catalog
 └── archive/                                 # Retired docs (permanent, never delete)
 
@@ -201,6 +201,7 @@ docs/                                        # See Decision Tree (Section 6.1) f
 ├── harness.local.md                         # ONLY tracked file — project review/design context for agents
 ├── design-artifacts/                        # Approved design screenshots (ephemeral, created on demand)
 ├── observations/                            # Deferred observations for backlog (ephemeral)
+├── references/                              # Reference-study evidence (ephemeral, self-ignoring)
 ├── screenshots/                             # Browser test / feature-video screenshots (ephemeral)
 └── todos/                                   # Review findings to triage (ephemeral)
 
@@ -332,6 +333,7 @@ Walk through in order. Stop at the first match.
 - Investigation report, audit, postmortem → `docs/reports/YYYY-MM-DD-<topic>.md`
 - Hand-authored release notes for a tag → `docs/releases/v<MAJOR>.<MINOR>.<PATCH>.md`
 - UI/UX design notes → `docs/ui/ux/`
+- Reference blueprint of a part of an external page (from `/lp-rea-study`) → `docs/ui/references/` (created on demand)
 - Exploratory notes → `docs/experiments/` (move to `docs/archive/` when done)
 - Third-party article or reference material you are reading → `docs/articles/` (gitignored; stays on the author's machine)
 - How-to guide you are writing for this repo → `docs/guides/`

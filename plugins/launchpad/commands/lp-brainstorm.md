@@ -128,3 +128,4 @@ Collaborative brainstorming command. Explores ideas, generates approaches, and c
 - One question at a time — never dump 5 questions
 - Always capture before handoff — no lost brainstorms
 - Research agents are optional — skip if no codebase exists
+- When the user types a URL and names a part of that page to model, at any phase, run `/lp-rea-study <url> <part>` and cite the blueprint path under Key Decisions. A skipped study records the URL and the reason; a URL mentioned in passing is only recorded. Record any reference URL, from a skipped study or a passing mention included, cleaned as `/lp-rea-study` Step 1 states: without userinfo, query string or fragment, and with token-like path segments as `<redacted>`. Never study a URL the user did not type.

@@ -9,10 +9,15 @@ Contract:
     prevent `/lp-kickoff` (which only reads `paths:`) from running. Unused
     sections log a warning; required sections fail hard.
   - `commands.*` is always-array; any `""` or scalar is coerced to a list
+  - `design` (optional external design tools) always returns its three keys:
+    `canvas` (paper|figma|none), `reference_capture` (auto|rea|browser|fetch|off)
+    and `paper_file` (string). An invalid value keeps the default and adds a
+    warning; an unquoted `off` for `reference_capture` reads as "off".
   - Caller queries the parsed object; never re-reads the file.
 
 Usage (CLI):
-    plugin-config-loader.py [--repo-root PATH] [--section pipeline|commands|paths|all]
+    plugin-config-loader.py [--repo-root PATH]
+        [--section pipeline|commands|paths|overwrite|audit|design|all]
 
 Exit code 0 on success; 1 on unrecoverable parse/validation error.
 """
@@ -136,13 +141,61 @@ def _coerce_commands(commands: dict[str, Any]) -> dict[str, list[str]]:
     return out
 
 
+# --- Design section (optional external design tools) ---
+
+_DESIGN_ENUMS: dict[str, tuple[str, ...]] = {
+    "canvas": ("paper", "figma", "none"),
+    "reference_capture": ("auto", "rea", "browser", "fetch", "off"),
+}
+
+
+def _design_defaults() -> dict[str, str]:
+    return {"canvas": "none", "reference_capture": "auto", "paper_file": ""}
+
+
+def _load_design(raw: Any, errors: list[str]) -> dict[str, str]:
+    """Validate the `design:` mapping; invalid values keep their defaults.
+
+    YAML 1.1 reads an unquoted `off` (or `no`) as False, so False under
+    `reference_capture` means "off". Any other non-enum value, YAML booleans
+    included, keeps the default and appends a warning to `errors`. Unknown
+    keys are ignored.
+    """
+    design = _design_defaults()
+    if raw is None:
+        return design
+    if not isinstance(raw, dict):
+        errors.append("design: expected mapping")
+        return design
+    for key, allowed in _DESIGN_ENUMS.items():
+        if key not in raw:
+            continue
+        val = raw[key]
+        if key == "reference_capture" and val is False:
+            design[key] = "off"
+        elif isinstance(val, str) and val in allowed:
+            design[key] = val
+        else:
+            errors.append(f"design.{key}={val!r}: expected {'|'.join(allowed)}")
+    if "paper_file" in raw:
+        val = raw["paper_file"]
+        if val is None:
+            design["paper_file"] = ""
+        elif isinstance(val, str):
+            design["paper_file"] = val
+        else:
+            errors.append(f"design.paper_file={val!r}: expected string")
+    return design
+
+
 # --- Section-by-section loader ---
 
 
 def load(repo_root: Path | None = None, path: Path | None = None) -> dict[str, Any]:
     """Load and validate .launchpad/config.yml.
 
-    Returns a dict with keys: pipeline, commands, paths, overwrite, audit.
+    Returns a dict with keys: pipeline, commands, paths, overwrite, audit,
+    design.
     Each section is validated independently — a failure in one section
     surfaces a warning but does not prevent other sections from being returned
     (the caller can check for '__errors__' key to detect partial loads).
@@ -173,6 +226,7 @@ def load(repo_root: Path | None = None, path: Path | None = None) -> dict[str, A
         },
         "overwrite": "prompt",
         "audit": {"committed": False},
+        "design": _design_defaults(),
         "__errors__": [],
     }
 
@@ -233,6 +287,10 @@ def load(repo_root: Path | None = None, path: Path | None = None) -> dict[str, A
     # --- audit ---
     if "audit" in raw and isinstance(raw["audit"], dict):
         result["audit"]["committed"] = bool(raw["audit"].get("committed", False))
+
+    # --- design (optional external design tools) ---
+    if "design" in raw:
+        result["design"] = _load_design(raw["design"], result["__errors__"])
 
     return result
 
@@ -737,7 +795,15 @@ def main() -> int:
     ap.add_argument("--repo-root", default=os.environ.get("LP_REPO_ROOT", os.getcwd()))
     ap.add_argument(
         "--section",
-        choices=["pipeline", "commands", "paths", "overwrite", "audit", "all"],
+        choices=[
+            "pipeline",
+            "commands",
+            "paths",
+            "overwrite",
+            "audit",
+            "design",
+            "all",
+        ],
         default="all",
     )
     ap.add_argument(

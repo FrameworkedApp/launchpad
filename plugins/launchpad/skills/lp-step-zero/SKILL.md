@@ -21,6 +21,8 @@ through a single shell helper (`${CLAUDE_PLUGIN_ROOT}/scripts/plugin-prereq-chec
   etc.): call in **lite mode** with an explicit `--require` list.
 - **Never inline** the Step 0 logic in a command's prose. The whole point of
   this skill is to keep the check in one place.
+- **Optional external tools** that the shell helper cannot see: run the
+  external tool check in [references/external-tool-check.md](references/external-tool-check.md).
 
 ## Full mode (harness)
 

@@ -1,10 +1,11 @@
-# .launchpad/config.yml — seeded by /lp-define from detected stack
+# .launchpad/config.yml: seeded by /lp-define from detected stack
 #
 # Sections: stacks (v2.1 top-level array of detected stack ids), pipeline
 # (stage toggles), commands (shell invocations), paths (canonical
-# locations). Edit freely; /lp-define won't overwrite this file without
-# your explicit consent (interactive per-file prompt). To re-detect the
-# stack id after refactoring, run `/lp-define --redetect-stack --force`.
+# locations), design (optional external design tools). Edit freely;
+# /lp-define won't overwrite this file without your explicit consent
+# (interactive per-file prompt). To re-detect the stack id after
+# refactoring, run `/lp-define --redetect-stack --force`.
 
 stacks: [{% for s in stacks %}{{ s }}{% if not loop.last %}, {% endif %}{% endfor %}]
 
@@ -54,13 +55,22 @@ paths:
   launchpad_dir: ".launchpad"
 
 # Overwrite behavior for /lp-define when rescaffolding
-# skip    — never overwrite
-# prompt  — interactive per-file menu (default)
-# force   — overwrite without asking
+# skip: never overwrite
+# prompt: interactive per-file menu (default)
+# force: overwrite without asking
 overwrite: prompt
 
 # Audit log for autonomous-mode invocations
-# committed: false  — gitignored (per-user debug log, recommended)
-# committed: true   — tracked in git (team PR visibility; causes merge conflicts)
+# committed: false (gitignored: per-user debug log, recommended)
+# committed: true (tracked in git: team PR visibility; causes merge conflicts)
 audit:
   committed: false
+
+# Design tools (optional external tools; LaunchPad bundles none)
+# canvas: paper | figma | none
+# reference_capture: auto | rea | browser | fetch | off
+# paper_file: name of the Paper file used for the design specimen
+design:
+  canvas: none
+  reference_capture: auto
+  paper_file: ""

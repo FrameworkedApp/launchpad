@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Synthetic dot hero</title>
+    <style>
+      body {
+        margin: 0;
+        background: #0b0b0c;
+        color: #f2f2f2;
+        font-family: system-ui, sans-serif;
+      }
+      .hero {
+        position: relative;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        align-items: center;
+        min-height: 100svh;
+        padding: 0 48px;
+      }
+      .hero h1 {
+        font-size: clamp(32px, 4vw, 56px);
+        animation: rise 0.8s ease-out 0.4s both;
+      }
+      @keyframes rise {
+        from {
+          opacity: 0;
+          transform: translateY(12px);
+        }
+        to {
+          opacity: 1;
+          transform: none;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .hero h1 {
+          animation: none;
+        }
+      }
+      .hero .stage {
+        position: relative;
+        aspect-ratio: 16 / 9;
+      }
+      .hero .source {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        opacity: 0;
+      }
+      .hero canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+      @media (max-width: 640px) {
+        .hero {
+          grid-template-columns: 1fr;
+          padding: 0 20px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <section class="hero">
+      <h1>A synthetic hero for the reference study fixture</h1>
+      <div class="stage">
+        <video class="source" muted playsinline></video>
+        <canvas class="dots" width="960" height="540"></canvas>
+      </div>
+    </section>
+    <script>
+      // prettier-ignore
+      const settings = { "dotSize": 3, "density": 180, "dotColor": "#8A8F98", "accentColor": "#3FA7D6", "accentTolerance": 60, "accentDotSize": 6, "glow": 18, "jitter": 8, "flicker": 10, "fps": 30, "holdFps": 10, "sampleWidth": 96, "sampleHeight": 54, "clipSeconds": 6 };
+
+      const video = document.querySelector(".hero .source");
+      const canvas = document.querySelector(".hero .dots");
+      const ctx = canvas.getContext("2d");
+
+      // The video's source is a stream from an in-memory canvas: a dark disc
+      // with an accent mark walks in from the right over a light backdrop and
+      // stops at the center. No media file is needed.
+      const source = document.createElement("canvas");
+      source.width = 320;
+      source.height = 180;
+      const sctx = source.getContext("2d");
+      const started = performance.now();
+      function paintSource(t) {
+        const p = Math.min(t / settings.clipSeconds, 1);
+        const x = 300 - p * 140;
+        sctx.fillStyle = "#e6e6e6";
+        sctx.fillRect(0, 0, 320, 180);
+        sctx.fillStyle = "#151515";
+        sctx.beginPath();
+        sctx.arc(x, 95, 48, 0, Math.PI * 2);
+        sctx.fill();
+        sctx.fillStyle = settings.accentColor;
+        sctx.fillRect(x - 22, 80, 8, 8);
+        return p >= 1;
+      }
+
+      const sample = document.createElement("canvas");
+      sample.width = settings.sampleWidth;
+      sample.height = settings.sampleHeight;
+      const sampleCtx = sample.getContext("2d", { willReadFrequently: true });
+      const accent = [
+        parseInt(settings.accentColor.slice(1, 3), 16),
+        parseInt(settings.accentColor.slice(3, 5), 16),
+        parseInt(settings.accentColor.slice(5, 7), 16),
+      ];
+      const cellW = canvas.width / settings.sampleWidth;
+      const cellH = canvas.height / settings.sampleHeight;
+
+      function drawDots() {
+        sampleCtx.drawImage(video, 0, 0, settings.sampleWidth, settings.sampleHeight);
+        const px = sampleCtx.getImageData(0, 0, settings.sampleWidth, settings.sampleHeight).data;
+        ctx.fillStyle = "#0b0b0c";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        for (let y = 0; y < settings.sampleHeight; y++) {
+          for (let x = 0; x < settings.sampleWidth; x++) {
+            const i = (y * settings.sampleWidth + x) * 4;
+            const r = px[i];
+            const g = px[i + 1];
+            const b = px[i + 2];
+            const cx = x * cellW + (Math.random() - 0.5) * settings.jitter;
+            const cy = y * cellH + (Math.random() - 0.5) * settings.jitter;
+            const distance =
+              Math.abs(r - accent[0]) + Math.abs(g - accent[1]) + Math.abs(b - accent[2]);
+            if (distance < settings.accentTolerance) {
+              ctx.shadowColor = settings.accentColor;
+              ctx.shadowBlur = settings.glow;
+              ctx.fillStyle = settings.accentColor;
+              ctx.beginPath();
+              ctx.arc(cx, cy, settings.accentDotSize / 2, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.shadowBlur = 0;
+              continue;
+            }
+            const darkness = 1 - (r + g + b) / 765;
+            const flicker = 1 + ((Math.random() - 0.5) * settings.flicker) / 100;
+            if (Math.random() * 255 < darkness * settings.density * flicker) {
+              ctx.fillStyle = settings.dotColor;
+              ctx.beginPath();
+              ctx.arc(cx, cy, settings.dotSize / 2, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        }
+      }
+
+      let visible = true;
+      let failed = false;
+      let timer = 0;
+      function tick() {
+        clearTimeout(timer);
+        if (failed) return;
+        const done = paintSource((performance.now() - started) / 1000);
+        drawDots();
+        if (visible) {
+          timer = setTimeout(tick, 1000 / (done ? settings.holdFps : settings.fps));
+        }
+      }
+
+      function showError() {
+        failed = true;
+        clearTimeout(timer);
+        ctx.fillStyle = "#000000";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+
+      // A pause that interrupts play() is not an error.
+      function onPlayError(error) {
+        if (error && error.name === "AbortError") return;
+        showError();
+      }
+
+      try {
+        paintSource(0);
+        video.srcObject = source.captureStream(settings.fps);
+        video.addEventListener("error", showError);
+        const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        if (reduced) {
+          // Reduced motion: draw only the final frame, once.
+          paintSource(settings.clipSeconds);
+          video.play().then(() => requestAnimationFrame(drawDots), onPlayError);
+        } else {
+          // The observer reports once on observe(), which starts the loop.
+          // Off screen: pause the video and the redraw; resume on return.
+          new IntersectionObserver(([entry]) => {
+            visible = entry.isIntersecting;
+            clearTimeout(timer);
+            if (visible) {
+              video.play().then(tick, onPlayError);
+            } else {
+              video.pause();
+            }
+          }).observe(canvas);
+        }
+      } catch (error) {
+        showError();
+      }
+    </script>
+  </body>
+</html>

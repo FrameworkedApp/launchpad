@@ -4902,3 +4902,63 @@ Re-read `main`'s Claude manifest version right before creating the tag and apply
 **Notes**
 
 Source: PR #248 review. Open follow-up, not part of the 2.4.1 release.
+
+---
+
+#### BL-407 - Study a part of an existing page with REA and build from the blueprint
+
+- **Priority**: P2
+- **Status**: IN_PROGRESS
+- **Area**: Plugin / design
+
+**Encountered**
+
+- **Date**: 2026-12-03
+- **Location**: `plugins/launchpad/commands/lp-rea-study.md`
+- **Scenario**: A section modeled after part of an existing page, where the part's motion lives in a canvas or video that a page fetch cannot read.
+
+**Current Behavior**
+
+`/lp-define-design` reads a reference URL through a page fetch and a CSS-variable grep; `/lp-shape-section` has no reference-URL handling. A canvas or video effect, its script settings, and its reduced-motion and off-screen behavior are not captured.
+
+**Desired Behavior**
+
+`/lp-rea-study` studies one part of a page with REA (code side) and a browser tool (visual side), writes a reference blueprint to `docs/ui/references/`, and `/lp-shape-section`, `/lp-plan` and `lp-design-iterator` build from that blueprint in the project's design system.
+
+**Proposed Fix**
+
+The `design:` config section, the external tool check, the `/lp-rea-study` command and its blueprint outline, and the wiring into the design commands, with contract tests and a synthetic canvas-and-video fixture. Manual runs against real pages stay with the maintainer before merge.
+
+**Notes**
+
+Optional: LaunchPad bundles neither REA nor a browser tool, and `design.reference_capture: off` turns the study off.
+
+---
+
+#### BL-408 - Lite prereq check fails on bash 3.2 when no --require is given
+
+- **Priority**: P3
+- **Status**: TODO
+- **Area**: Plugin / scripts
+
+**Encountered**
+
+- **Date**: 2026-12-03
+- **Location**: `plugins/launchpad/scripts/plugin-prereq-check.sh:160-163`
+- **Scenario**: `plugin-prereq-check.sh --mode=lite` run without `--require` under the macOS system bash (3.2).
+
+**Current Behavior**
+
+With `set -u`, bash 3.2 treats the expansion of the empty `REQS` array as an unbound variable, so the lite check exits with an error instead of passing with nothing to verify.
+
+**Desired Behavior**
+
+The lite check passes when no file is required, on every supported bash.
+
+**Proposed Fix**
+
+Skip the loop when `REQUIRE` is empty, or expand the array with a guard that bash 3.2 accepts, and add a test that runs the lite check with no `--require`.
+
+**Notes**
+
+Every command that calls the lite check today passes `--require`, so no command hits this path. Filed, not fixed, in the reference-study change.
