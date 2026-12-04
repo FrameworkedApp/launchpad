@@ -18,6 +18,7 @@ Reference study. `/lp-rea-study` studies one part of an existing web page with R
 - **Config.** `design.reference_capture` takes `auto` (the default), `rea`, `browser`, `fetch` or `off`.
 - **Wiring.** `/lp-brainstorm` and `/lp-define-design` run the study when you type a page URL and name the part to model. `/lp-shape-section <name> modeled after <url or blueprint path>` records the reference in the spec, and `/lp-pnf`, `/lp-plan` and `lp-design-iterator` read blueprints only from the reference folders.
 - **Safety.** Reads and writes resolve inside unlinked reference folders, the evidence folder must be ignored by git before any capture, recorded URLs drop userinfo, query string and fragment and redact token-like path segments, and script files are searched without a shell. Known limits are listed in pull request #265.
+- **Documentation.** README, Methodology and How It Works now cover the design system import (v2.5.0) and the reference study: what each is, why it works the way it does, and how to run it.
 
 ### Plugin-internal changes
 

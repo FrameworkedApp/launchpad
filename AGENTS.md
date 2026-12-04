@@ -102,6 +102,10 @@ Note the cwd difference: `pytest` and `pyright` run **from `plugins/launchpad/sc
 > same verdict from any invocation form. Enforced by
 > `plugins/launchpad/scripts/tests/test_lint_invocation_parity.py`.
 
+**Universal:**
+
+- [ ] Documentation trio: a new or changed user-facing command or tool updates README.md (what), docs/guides/METHODOLOGY.md (why) and docs/guides/HOW_IT_WORKS.md (how) together, in content, not only in counts.
+
 ---
 
 ## Invoking LaunchPad Workflows

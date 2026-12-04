@@ -228,6 +228,10 @@ Each orchestrator checks a section's status before proceeding. You can run them 
 
 For a change large enough to plan and build in separate sessions, run **`/lp-conductor`** after `/lp-define`. Your session becomes the Conductor. It prints a prompt for an Author session, which writes and hardens the plan, and later one for an Implementer session, which builds it in sections. The Conductor checks every delivery and checkpoint, answers routine questions, and brings you only the decisions that need you. The Author and Implementer can each run on Claude Code or Codex, and every push, PR and merge still needs your go-ahead.
 
+If your design system was made elsewhere, put its token files in the repository (`*.tokens.json`, or a CSS file of custom properties such as a Tailwind v4 `@theme` file) and run **`/lp-define-design`**. It offers to import them in place of its brand, color and type questions, records the system in `DESIGN_SYSTEM.md` through a published, versioned contract, and with CSS token files LaunchPad's design checks then hold your code to those tokens. With nothing to import, the interview runs as before.
+
+To build something modeled on one part of an existing web page, run **`/lp-rea-study <url> <the part>`**. It studies that part with REA and a browser tool, whichever you have installed, and writes a reference blueprint to `docs/ui/references/`. `/lp-shape-section` and `/lp-plan` then build the part with new code in your own design system; the page's source, text and media are never copied.
+
 Full workflow guide: [HOW_IT_WORKS.md](docs/guides/HOW_IT_WORKS.md).
 
 ---
@@ -313,7 +317,7 @@ Surfacing the anti-fit up front is intentional. If any of the above describes yo
 
 ## Methodology
 
-LaunchPad organizes AI-assisted development into six layers (Scaffold, Definition, Planning, Execution, Quality, Learning) with design principles (status contract, fresh-context loops, confidence scoring, compound learning, separate sessions for planning, building and checking) designed to keep agents honest.
+LaunchPad organizes AI-assisted development into six layers (Scaffold, Definition, Planning, Execution, Quality, Learning) with design principles (status contract, fresh-context loops, confidence scoring, compound learning, separate sessions for planning, building and checking, one design system as the source of truth, and studying a reference instead of copying it) designed to keep agents honest.
 
 Full architecture, design principles, and credits: [METHODOLOGY.md](docs/guides/METHODOLOGY.md).
 
