@@ -22,7 +22,7 @@ A specimen layer binds its property to its token (`var(--color-lp-accent)`). A c
 
 ## Serializing snippet
 
-Run in the browser at one viewport width with the section's root selector and `layer-name` (Paper) or `data-lp-id` (Claude Design). Ids are the same at both widths when the page renders the same markup at both. Text is escaped, and no other attribute or form value is copied. It returns `{error}` for an unknown id attribute, a root that is missing, invalid or hidden, or more than 80 visible elements (an SVG's inner shapes are not counted).
+Run in the browser at one viewport width with the section's root selector and `layer-name` (Paper) or `data-lp-id` (Claude Design). Ids are the same at both widths when the page renders the same markup at both. Text is escaped. The HTML copies no other attribute and no form value; the element records keep the class string so the sync agent can find each element. It returns `{error}` for an unknown id attribute, a root that is missing, invalid, hidden or `display: contents`, or more than 80 visible elements (an SVG's inner shapes are not counted).
 
 <!-- prettier-ignore -->
 ```js
@@ -46,7 +46,7 @@ Run in the browser at one viewport width with the section's root selector and `l
     }
     return seen.get(el);
   };
-  if (!visible(root)) return { error: "the root is not visible at this width" };
+  if (!visible(root) || getComputedStyle(root).display === "contents") return { error: "the root is not a visible element with its own box" };
   if (all.filter(visible).length > 80) return { error: "more than 80 visible elements: choose a narrower root" };
   const rootBox = root.getBoundingClientRect();
   const elements = [], flattened = [];

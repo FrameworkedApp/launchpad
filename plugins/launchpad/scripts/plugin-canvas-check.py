@@ -291,9 +291,16 @@ class _ArtboardParser(HTMLParser):
 
 
 def parse_artboard(text: str) -> dict[str, Node]:
+    # html.parser rescans an unclosed construct at the end of its input once
+    # per character (quadratic); an artboard file always ends with a tag.
+    if not text.rstrip().endswith(">"):
+        raise CheckError("the artboard file does not end with a tag")
     parser = _ArtboardParser()
-    parser.feed(text)
-    parser.close()
+    try:
+        parser.feed(text)
+        parser.close()
+    except AssertionError:  # html.parser's own check on a malformed declaration
+        raise CheckError("unreadable artboard markup") from None
     if not parser.nodes:
         raise CheckError("the artboard has no elements")
     return parser.nodes
@@ -936,7 +943,8 @@ def run_png(section: str, out: str) -> dict[str, str]:
         raise CheckError("--out is not a folder")
     nofollow = getattr(os, "O_NOFOLLOW", 0)
     try:
-        fd = os.open(source, os.O_RDONLY | nofollow)
+        # Non-blocking, so a FIFO in place of the picture cannot hang the read.
+        fd = os.open(source, os.O_RDONLY | nofollow | getattr(os, "O_NONBLOCK", 0))
     except FileNotFoundError:
         raise CheckError("the picture was not found in Downloads") from None
     except OSError:

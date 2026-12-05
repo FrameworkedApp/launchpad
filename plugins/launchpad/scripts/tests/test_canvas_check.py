@@ -316,6 +316,7 @@ def test_paper_sibling_reorder_is_a_move(tmp_path: Path) -> None:
     assert len(result["items"]) == 1
     assert result["items"][0]["kind"] == "moved"
     assert result["items"][0]["was"] == result["items"][0]["now"] == "e4"
+    assert result["items"][0]["after"] is None
 
 
 # --- AT-3: Claude Design ---------------------------------------------------
@@ -874,13 +875,13 @@ def test_reorders_name_the_sibling_before(tmp_path: Path) -> None:
     result = _diff(
         "claude-design", _FIX / "cd-section.source.txt", _write(tmp_path, "a.html", swapped)
     )
-    moves = sorted(result["items"], key=_key)
-    assert [(m["kind"], m["was"], m["now"]) for m in moves] == [("moved", "e1", "e1")] * len(
-        moves
-    )
-    after = {m["id"]: m["after"] for m in moves}
-    assert after.get("e10", "e10 kept") in (None, "e10 kept")
-    assert after.get("e2", "e2 kept") in ("e3", "e2 kept")
+    assert result == {
+        "items": [
+            {"kind": "moved", "id": "e10", "was": "e1", "now": "e1", "after": None},
+            {"kind": "moved", "id": "e3", "was": "e1", "now": "e1", "after": "e10"},
+        ],
+        "ignored": [],
+    }
 
 
 def test_claude_design_hostile_ids_are_ignored(tmp_path: Path) -> None:
@@ -890,12 +891,12 @@ def test_claude_design_hostile_ids_are_ignored(tmp_path: Path) -> None:
 
 
 def test_shorthands_compare_with_their_longhands(tmp_path: Path) -> None:
-    same = _cd_section(
+    edited = _cd_section(
         tmp_path,
         "border-radius: 8px;\">\n      <h3 data-lp-id=\"e5\"",
         "border-radius: 8px; border: 1px solid #C9CED6; flex: 1;\">\n      <h3 data-lp-id=\"e5\"",
     )
-    assert sorted(_key(i) for i in same["items"]) == [
+    assert sorted(_key(i) for i in edited["items"]) == [
         ("style", "e4", "border-color"),
         ("style", "e4", "border-style"),
         ("style", "e4", "border-width"),
@@ -903,7 +904,7 @@ def test_shorthands_compare_with_their_longhands(tmp_path: Path) -> None:
         ("style", "e4", "flex-grow"),
         ("style", "e4", "flex-shrink"),
     ]
-    assert {i["now"] for i in same["items"]} >= {"#c9ced6", "solid", "1px", "0%"}
+    assert {i["now"] for i in edited["items"]} >= {"#c9ced6", "solid", "1px", "0%"}
 
 
 @pytest.mark.parametrize(
@@ -986,3 +987,54 @@ def test_a_stray_end_tag_changes_nothing(tmp_path: Path) -> None:
         '      </b></span><h3 data-lp-id="e5"',
     )
     assert result == {"items": [], "ignored": []}
+
+
+def test_png_reports_a_failed_save_and_a_failed_removal(tmp_path: Path) -> None:
+    env, downloads, out = _png_env(tmp_path)
+    source = downloads / "team _ desktop.png"
+    source.write_bytes(_PNG)
+    out.chmod(0o500)
+    try:
+        assert "could not be saved" in _fails_env(env, out)
+    finally:
+        out.chmod(0o700)
+    assert source.exists()
+    downloads.chmod(0o500)
+    try:
+        assert "still in Downloads" in _fails_env(env, out)
+    finally:
+        downloads.chmod(0o700)
+    assert (out / "team-canvas.png").read_bytes() == _PNG
+
+
+def _fails_env(env: dict[str, str], out: Path) -> str:
+    r = _run("png", "--section", "team", "--out", str(out), env=env)
+    assert r.returncode == 1
+    lines = r.stderr.strip().splitlines()
+    assert len(lines) == 1
+    return lines[0]
+
+
+def test_png_refuses_a_fifo_without_hanging(tmp_path: Path) -> None:
+    _refused(tmp_path, lambda path, root: os.mkfifo(path))
+
+
+@pytest.mark.parametrize(
+    "tail", [">" * 500_000 + "<a " * 500_000, "<!--" * 500_000, "<a b='" * 300_000]
+)
+def test_an_unclosed_artboard_tail_exits_1_quickly(tmp_path: Path, tail: str) -> None:
+    body = '<div data-lp-id="e1" style="color: #000000;">x</div>'
+    hostile = _write(tmp_path, "h.html", body + tail)
+    assert hostile.stat().st_size <= 2 * 1024 * 1024
+    start = time.monotonic()
+    assert "does not end with a tag" in _fails(
+        "diff", "--canvas", "claude-design", str(hostile), str(hostile)
+    )
+    assert time.monotonic() - start < 10
+
+
+def test_a_malformed_declaration_exits_1(tmp_path: Path) -> None:
+    bad = _write(tmp_path, "d.html", '<div data-lp-id="e1">x</div><![<![ x >')
+    assert "unreadable artboard" in _fails(
+        "diff", "--canvas", "claude-design", str(bad), str(bad)
+    )

@@ -42,9 +42,9 @@ State files are written with the file tool into `.harness/design-artifacts/canva
 3. Save: edit the `design:` block (create it if missing) so it holds `canvas: <value>` and `canvas_file: ""`, and remove any `paper_file` line. Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/plugin-config-loader.py" --section design`; if it does not print the chosen value, restore the file and say so.
 4. `none`: print `Design canvas: skipped, no canvas chosen (run /lp-design-canvas choose to pick one)` and end.
 5. `docs/architecture/DESIGN_SYSTEM.md` missing or a stub: print `Design canvas: skipped, docs/architecture/DESIGN_SYSTEM.md not found (run /lp-define-design)` and end.
-6. In a git repository, confirm with `git check-ignore -q .harness/design-artifacts/canvas/x` that the state folder is ignored; if not, print `Design canvas: skipped, .harness/design-artifacts is not ignored by git` and end.
+6. In a git repository, confirm with `git check-ignore -q .harness/design-artifacts/canvas/x` and `git check-ignore -q .harness/design-artifacts/x-canvas.json` that the state and export files are ignored; if either is not, print `Design canvas: skipped, .harness/design-artifacts is not ignored by git` and end.
 
-A section argument must match `[a-z0-9-]{1,60}`; otherwise print `Design canvas: skipped, a section name is lowercase letters, digits and hyphens` and end.
+A section argument must match `[a-z0-9-]{1,60}` and be neither `refresh` nor `choose`; otherwise print `Design canvas: skipped, a section name is lowercase letters, digits and hyphens` and end.
 
 ## Step 1: Presence, readiness and the canvas
 
