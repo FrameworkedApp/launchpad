@@ -34,6 +34,8 @@ Then implement working code that is:
 
 > _Consult the [design system contract](references/design-system-contract.md) for what a project's DESIGN_SYSTEM.md holds, how an imported design system is read, and what code is checked against._
 
+> _Consult the [design canvas reference](references/design-canvas.md) for canvas frames, ids, the serializing snippet and state files._
+
 ### Typography
 
 > _Consult [typography reference](references/typography.md) for scales, pairing, and loading strategies._
