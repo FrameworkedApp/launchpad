@@ -4962,3 +4962,273 @@ Skip the loop when `REQUIRE` is empty, or expand the array with a guard that bas
 **Notes**
 
 Every command that calls the lite check today passes `--require`, so no command hits this path. Filed, not fixed, in the reference-study change.
+
+---
+
+#### BL-409 - See and edit the design by hand on a canvas, and read the edits back
+
+- **Priority**: P2
+- **Status**: IN_PROGRESS
+- **Area**: Plugin / design
+
+**Encountered**
+
+- **Date**: 2026-12-05
+- **Location**: `plugins/launchpad/commands/lp-design-canvas.md`
+- **Scenario**: A user who wants to shape the design system or a section's first draft by hand instead of describing every change in a prompt.
+
+**Current Behavior**
+
+The design workflow has no hand-editable view: the design system lives in `DESIGN_SYSTEM.md` and a section's draft only in code and screenshots.
+
+**Desired Behavior**
+
+`/lp-design-canvas` puts the design system as a specimen, and a section's first draft at desktop and mobile widths, on a Claude Design or Paper canvas, and brings back exactly the hand edits the user accepts, into `DESIGN_SYSTEM.md` or the section's code. Code stays canonical and the autonomous band never calls a canvas.
+
+**Proposed Fix**
+
+The `design.canvas` and `design.canvas_file` config, the external tool check rows, the `/lp-design-canvas` command, the `lp-canvas-design-sync` agent, the `plugin-canvas-check.py` read-back script, a shared reference file, and the wiring in `/lp-define-design`, `/lp-plan`, `/lp-review` and `lp-design-implementation-reviewer`, with contract tests and synthetic fixtures. Manual runs against both canvases stay with the maintainer before merge.
+
+**Notes**
+
+Optional: "No canvas" keeps the flow as it was, and LaunchPad installs neither canvas.
+
+---
+
+#### BL-410 - Carry canvas read-back values into an existing stylesheet or token file
+
+- **Priority**: P3
+- **Status**: TODO
+- **Area**: Plugin / design
+
+**Encountered**
+
+- **Date**: 2026-12-05
+- **Location**: `plugins/launchpad/commands/lp-design-canvas.md`
+- **Scenario**: A specimen read-back in a project whose styles already exist in a stylesheet or token file.
+
+**Current Behavior**
+
+Accepted specimen edits update `DESIGN_SYSTEM.md` only; existing code and token files are not changed.
+
+**Desired Behavior**
+
+The user can also apply the accepted values to the project's existing stylesheet or token file.
+
+**Proposed Fix**
+
+Map each specimen field to the project's token declaration and offer the change after the `DESIGN_SYSTEM.md` update, with the same confirmation.
+
+**Notes**
+
+Left out of the design canvas change on purpose; revalidate against the canvas tools before building.
+
+---
+
+#### BL-411 - Show and read back dark-mode values on the design canvas
+
+- **Priority**: P3
+- **Status**: TODO
+- **Area**: Plugin / design
+
+**Encountered**
+
+- **Date**: 2026-12-05
+- **Location**: `plugins/launchpad/commands/lp-design-canvas.md`
+- **Scenario**: A project whose design system records dark-mode colors.
+
+**Current Behavior**
+
+The specimen shows light values only, and dark-mode values are never read back.
+
+**Desired Behavior**
+
+Dark-mode values appear on the canvas and their edits are read back into the `Dark` column.
+
+**Proposed Fix**
+
+A second specimen frame for dark values, with its own ids and baseline.
+
+**Notes**
+
+Left out of the design canvas change on purpose; revalidate against the canvas tools before building.
+
+---
+
+#### BL-412 - Carry images and icons into design canvas section frames
+
+- **Priority**: P3
+- **Status**: TODO
+- **Area**: Plugin / design
+
+**Encountered**
+
+- **Date**: 2026-12-05
+- **Location**: `plugins/launchpad/commands/lp-design-canvas.md`
+- **Scenario**: A section whose draft holds images or icons.
+
+**Current Behavior**
+
+Images and SVG icons are written as empty boxes of the same size, so the canvas does not show them.
+
+**Desired Behavior**
+
+Images and icons appear on the canvas, and moving or resizing them is read back.
+
+**Proposed Fix**
+
+Upload the section's own assets to the canvas where its tools allow it, and track them by id like other elements.
+
+**Notes**
+
+Left out of the design canvas change on purpose; revalidate against the canvas tools before building.
+
+---
+
+#### BL-413 - Tell the user when Paper's weekly tool-call limit is reached
+
+- **Priority**: P3
+- **Status**: TODO
+- **Area**: Plugin / design
+
+**Encountered**
+
+- **Date**: 2026-12-05
+- **Location**: `plugins/launchpad/commands/lp-design-canvas.md`
+- **Scenario**: A Paper user on the Free plan who has used the weekly allowance of MCP tool calls.
+
+**Current Behavior**
+
+Paper's behaviour at the limit is undocumented and untested; the command prints only the expected number of calls per step.
+
+**Desired Behavior**
+
+When a Paper call fails because the limit was reached, the command says so in one line and skips without losing state.
+
+**Proposed Fix**
+
+Record Paper's answer at the limit once it is known, then match it in the readiness and write steps.
+
+**Notes**
+
+Left out of the design canvas change on purpose; revalidate against the canvas tools before building.
+
+---
+
+#### BL-414 - Offer to add off-scale canvas values to the scale or snap them
+
+- **Priority**: P3
+- **Status**: TODO
+- **Area**: Plugin / design
+
+**Encountered**
+
+- **Date**: 2026-12-05
+- **Location**: `plugins/launchpad/agents/design/lp-canvas-design-sync.md`
+- **Scenario**: A section sync-back where a hand edit sets a value that is not on the design system's scale.
+
+**Current Behavior**
+
+Off-scale values are written as literals and listed; the design audit flags them later.
+
+**Desired Behavior**
+
+The user can choose, per value, to add it to the scale or to snap it to the nearest scale value before it is written.
+
+**Proposed Fix**
+
+Add the choice to the sync-back question, reusing the snap rule of `/lp-plan` Step 2a.
+
+**Notes**
+
+Left out of the design canvas change on purpose; revalidate against the canvas tools before building.
+
+---
+
+#### BL-415 - Draw a radius sample when DESIGN_SYSTEM.md has no Radius line
+
+- **Priority**: P3
+- **Status**: TODO
+- **Area**: Plugin / design
+
+**Encountered**
+
+- **Date**: 2026-12-05
+- **Location**: `plugins/launchpad/skills/lp-frontend-design/references/design-canvas.md`
+- **Scenario**: A specimen for a project whose `DESIGN_SYSTEM.md` records no radius.
+
+**Current Behavior**
+
+The specimen carries a radius element only when a Radius line exists, so such a project cannot set one by hand.
+
+**Desired Behavior**
+
+The specimen offers a radius sample whose edit can add a Radius line.
+
+**Proposed Fix**
+
+Draw a default radius sample and turn an edit to it into a new Radius line, with the user's confirmation.
+
+**Notes**
+
+Left out of the design canvas change on purpose; revalidate against the canvas tools before building.
+
+---
+
+#### BL-416 - Adopt an existing canvas frame as the starting point on another machine
+
+- **Priority**: P3
+- **Status**: TODO
+- **Area**: Plugin / design
+
+**Encountered**
+
+- **Date**: 2026-12-05
+- **Location**: `plugins/launchpad/commands/lp-design-canvas.md`
+- **Scenario**: A teammate, or the same user on another machine, runs the command against a canvas that already holds LaunchPad's frames.
+
+**Current Behavior**
+
+Without a local baseline the command can only replace the frame or cancel.
+
+**Desired Behavior**
+
+The user can adopt the frame as it is as the new baseline and continue from it.
+
+**Proposed Fix**
+
+Read the frame, save it as the baseline after the user confirms, and rebuild the element records from the code.
+
+**Notes**
+
+Left out of the design canvas change on purpose; revalidate against the canvas tools before building.
+
+---
+
+#### BL-417 - Warn in /lp-plan when a section is approved with canvas edits not yet synced
+
+- **Priority**: P3
+- **Status**: TODO
+- **Area**: Plugin / design
+
+**Encountered**
+
+- **Date**: 2026-12-05
+- **Location**: `plugins/launchpad/commands/lp-plan.md`
+- **Scenario**: A section approved in `/lp-plan` Step 2c after the user edited its canvas frames but did not run the sync-back.
+
+**Current Behavior**
+
+Nothing points out unsynced hand edits at approval; they stay on the canvas only.
+
+**Desired Behavior**
+
+Before approval, `/lp-plan` says when the section's canvas frames have edits not read back, and offers the sync-back.
+
+**Proposed Fix**
+
+Compare the frames with their baselines through `plugin-canvas-check.py diff` before the approval question, in interactive runs only.
+
+**Notes**
+
+Left out of the design canvas change on purpose; revalidate against the canvas tools before building.

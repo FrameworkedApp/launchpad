@@ -221,7 +221,7 @@ Agents are organized into 6 namespace subdirectories under `plugins/launchpad/ag
   - `lp-document-truth`: checks recipient-facing output for false or contradictory statements (`Read, Grep, Glob, Bash`)
 - **document-review/** (7 agents) — Plan document review lenses
 - **resolve/** (2 agents) — Automated fixers for todos and PR comments
-- **design/** (6 agents) — Design workflow (Figma sync, iteration, auditing)
+- **design/** (7 agents): Design workflow (Figma sync, design canvas sync, iteration, auditing)
 
 **In Claude Code** these agents are dispatched via the plugin's task capability from within commands.
 

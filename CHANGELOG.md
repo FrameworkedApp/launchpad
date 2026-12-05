@@ -8,6 +8,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 Tracked in [ROADMAP.md](ROADMAP.md). v2.1.x candidates carrying forward from v2.2.0: BL-365 (parallelize preflight probe dispatch + short-TTL cache), BL-367 (programmatic GitHub-repo linkage verification for provider project probes), BL-368 (DNS `dig +short --` sentinel bug), and BL-366 (18-item preflight polish). The v2.2 series lands the 15 operational/security infrastructure surfaces deferred from v2.0, plus BL-374 (TypeScript 5.x -> 6.x upgrade audit, seeded by v2.1.9), BL-375 (Prisma 6.x -> 7.x upgrade audit, seeded by v2.1.10), BL-377 through BL-385 (CI gate correctness, freshness-contract enforcement, lint parity, and scaffolder catalog follow-ups), BL-386 through BL-395 (Codex follow-ups), plus the 10 deferred stacks. See `docs/tasks/BACKLOG.md` for full scope.
 
+### For LaunchPad users
+
+- **Design canvas.** `/lp-design-canvas [section] [refresh | choose]` puts the design system on a Claude Design or Paper canvas as a specimen, and a section's first draft at desktop and mobile widths. Run it again after editing by hand: it lists exactly the hand edits, and the accepted ones go into `DESIGN_SYSTEM.md` or, through the new `lp-canvas-design-sync` agent, the section's code. Interactive sessions only; LaunchPad installs neither canvas.
+- **One question.** `/lp-define-design` Step 10d asks once which canvas to use (Claude Design where the session has artifact tools, Paper, or none), and `/lp-design-canvas choose` changes the answer. `/lp-plan` Step 2b offers "Open in the design canvas", and `/lp-plan` Step 2c and `/lp-review` pass a section's canvas export to `lp-design-implementation-reviewer`, which compares it with the code statically.
+- **Config.** `design.canvas` takes `claude-design`, `paper` or `none`; `design.canvas_file` holds the Paper file name or the Claude Design canvas title. `paper_file` and the `figma` value seeded by 2.6.0 are no longer read; a config that still says `figma` gets a warning and no canvas.
+- **Documentation.** README, Methodology and How It Works cover the canvas, including Paper's install facts, its weekly allowance and how to remove it.
+
+### Plugin-internal changes
+
+- **Read-back script.** `plugin-canvas-check.py diff` compares a saved frame with the canvas's current state and prints the hand edits as validated items; `png` moves Paper's exported picture out of Downloads. Standard library only.
+- **Reference.** `skills/lp-frontend-design/references/design-canvas.md` holds the frame names, element ids, the serializing snippet and the state files that the command and the script share.
+- **External tool check.** Rows for Claude Design and Paper.
+- **Tests.** `test_canvas_check.py` with synthetic fixtures, `test_design_canvas_contract.py` (wording, wiring, and a scan that keeps the autonomous commands clear of the canvas), and updated config and count tests.
+
 ## [v2.6.0]
 
 Reference study. `/lp-rea-study` studies one part of an existing web page with REA (code side) and a browser tool (visual side) and writes a reference blueprint that `/lp-shape-section` and `/lp-plan` build from in the project's own design system. LaunchPad bundles neither tool.

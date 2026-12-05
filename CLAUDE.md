@@ -237,14 +237,15 @@ Agents are organized into 6 namespace subdirectories under `plugins/launchpad/ag
 
 ### design/ — Design workflow agents
 
-| Agent                               | Purpose                                                        |
-| ----------------------------------- | -------------------------------------------------------------- |
-| `lp-figma-design-sync`              | Sync implementation with Figma designs via Figma MCP           |
-| `lp-design-implementation-reviewer` | Compare live UI against Figma specs (report-only)              |
-| `lp-design-iterator`                | Iterative screenshot-analyze-improve cycles (ONE change/cycle) |
-| `lp-design-ui-auditor`              | Quick 5-check UI audit with P1/P2/P3 severity                  |
-| `lp-design-responsive-auditor`      | 6-check responsive audit with P1/P2/P3 severity                |
-| `lp-design-alignment-checker`       | 14-dimension design alignment audit against DESIGN_SYSTEM.md   |
+| Agent                               | Purpose                                                                      |
+| ----------------------------------- | ---------------------------------------------------------------------------- |
+| `lp-figma-design-sync`              | Sync implementation with Figma designs via Figma MCP                         |
+| `lp-design-implementation-reviewer` | Compare live UI against Figma specs, or a design canvas export (report-only) |
+| `lp-canvas-design-sync`             | Apply accepted design canvas edits to a section's code                       |
+| `lp-design-iterator`                | Iterative screenshot-analyze-improve cycles (ONE change/cycle)               |
+| `lp-design-ui-auditor`              | Quick 5-check UI audit with P1/P2/P3 severity                                |
+| `lp-design-responsive-auditor`      | 6-check responsive audit with P1/P2/P3 severity                              |
+| `lp-design-alignment-checker`       | 14-dimension design alignment audit against DESIGN_SYSTEM.md                 |
 
 ### v2.1 stack-aware dispatch
 
