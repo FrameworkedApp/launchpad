@@ -36,6 +36,8 @@ import re
 import stat
 import sys
 import time
+import unicodedata
+from collections import Counter
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from pathlib import Path
@@ -43,6 +45,8 @@ from typing import Any, NoReturn
 
 MAX_BYTES = 2 * 1024 * 1024
 MAX_ELEMENTS = 2000
+MAX_TAGS = 10 * MAX_ELEMENTS
+MAX_IGNORED = 200
 MAX_PNG = 20 * 1024 * 1024
 PNG_AGE_SECONDS = 120
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -52,7 +56,6 @@ TOKEN_NAME = re.compile(r"--[a-z0-9-]{1,60}")
 SECTION_NAME = re.compile(r"[a-z0-9-]{1,60}")
 SECTION_ID = re.compile(r"e[0-9]{1,4}")
 STYLE_VALUE = re.compile(r"[A-Za-z0-9 .,%#()/_-]{0,200}")
-FONT_VALUE = re.compile(r"[A-Za-z0-9 .,%#()/_'\"-]{0,200}")
 FAMILY = re.compile(r"[A-Za-z0-9 _-]{1,40}")
 SIZE = re.compile(r"[0-9]{1,4}(?:\.[0-9]{1,3})?(?:px|rem|em)?")
 VAR = re.compile(r"var\((--[a-z0-9-]{1,60})\)")
@@ -122,12 +125,19 @@ class Node:
 
 
 def _read(path: str) -> str:
+    name = Path(path).name
     try:
-        data = Path(path).read_bytes()
+        info = os.stat(path)
+        if not stat.S_ISREG(info.st_mode):
+            raise CheckError(f"{name} is not a regular file")
+        if info.st_size > MAX_BYTES:
+            raise CheckError(f"{name} is over {MAX_BYTES} bytes")
+        with open(path, "rb") as handle:
+            data = handle.read(MAX_BYTES + 1)
     except OSError as exc:
-        raise CheckError(f"cannot read {Path(path).name}: {exc.strerror}") from None
+        raise CheckError(f"cannot read {name}: {exc.strerror}") from None
     if len(data) > MAX_BYTES:
-        raise CheckError(f"{Path(path).name} is over {MAX_BYTES} bytes")
+        raise CheckError(f"{name} is over {MAX_BYTES} bytes")
     try:
         return data.decode("utf-8")
     except UnicodeDecodeError:
@@ -217,24 +227,8 @@ def parse_paper(text: str) -> dict[str, Node]:
 
 
 def _declarations(text: str) -> list[tuple[str, str]]:
-    parts, buf, quote, depth = [], [], "", 0
-    for ch in text:
-        if quote:
-            quote = "" if ch == quote else quote
-        elif ch in "'\"":
-            quote = ch
-        elif ch == "(":
-            depth += 1
-        elif ch == ")":
-            depth = max(0, depth - 1)
-        elif ch == ";" and depth == 0:
-            parts.append("".join(buf))
-            buf = []
-            continue
-        buf.append(ch)
-    parts.append("".join(buf))
     pairs = []
-    for part in parts:
+    for part in _split_top(text, ";"):
         name, colon, value = part.partition(":")
         if colon and name.strip():
             pairs.append((name.strip().lower(), value.strip()))
@@ -248,22 +242,24 @@ class _ArtboardParser(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.nodes: dict[str, Node] = {}
         self.seen: set[str] = set()
-        self.stack: list[tuple[str, str | None, bool]] = []  # tag, key, skipped
-
-    def _skipping(self) -> bool:
-        return bool(self.stack) and self.stack[-1][2]
-
-    def _open_key(self) -> str | None:
-        return next((key for _, key, _ in reversed(self.stack) if key), None)
+        # tag, own key, skipped, nearest key (own or an ancestor's)
+        self.stack: list[tuple[str, str | None, bool, str | None]] = []
+        self.open: Counter[str] = Counter()
+        self.tags = 0
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        skipped = self._skipping() or tag in SKIPPED_TAGS
+        self.tags += 1
+        if self.tags > MAX_TAGS:
+            raise CheckError(f"more than {MAX_TAGS} tags")
+        top = self.stack[-1] if self.stack else None
+        skipped = bool(top and top[2]) or tag in SKIPPED_TAGS
+        nearest = top[3] if top else None
         key: str | None = None
         if not skipped and tag not in ("html", "body", "x-dc"):
             values = dict(attrs)
             key = f"#{len(self.nodes)}"
             style = _declarations(values.get("style") or "")
-            node = Node(key, tag, self._open_key(), style)
+            node = Node(key, tag, nearest, style)
             lp = values.get("data-lp-id")
             if lp is not None and lp in self.seen:
                 node.duplicate = True
@@ -272,7 +268,8 @@ class _ArtboardParser(HTMLParser):
                 node.lp = lp
             _add(self.nodes, node)
         if tag not in VOID_TAGS:
-            self.stack.append((tag, key, skipped))
+            self.stack.append((tag, key, skipped, key or nearest))
+            self.open[tag] += 1
 
     def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         self.handle_starttag(tag, attrs)
@@ -280,9 +277,12 @@ class _ArtboardParser(HTMLParser):
             self.handle_endtag(tag)
 
     def handle_endtag(self, tag: str) -> None:
-        for index in range(len(self.stack) - 1, -1, -1):
-            if self.stack[index][0] == tag:
-                del self.stack[index:]
+        if not self.open[tag]:
+            return  # nothing to close: no scan of the stack
+        while self.stack:
+            closed = self.stack.pop()[0]
+            self.open[closed] -= 1
+            if closed == tag:
                 return
 
     def handle_data(self, data: str) -> None:
@@ -423,20 +423,26 @@ def _typed(kind: str, value: str | None) -> str | None:
 def _valid_style(prop: str, value: str | None) -> bool:
     if value is None:
         return True
-    if "url(" in value.lower():
-        return False
     if prop == "font-family":
-        return (
-            bool(FONT_VALUE.fullmatch(value))
-            and value.count('"') % 2 == 0
-            and value.count("'") % 2 == 0
+        # Family names only, each bare or inside one pair of matching quotes.
+        names = [entry.strip() for entry in value.split(",")]
+        return len(value) <= 200 and all(
+            FAMILY.fullmatch(
+                name[1:-1] if len(name) > 1 and name[0] == name[-1] in "'\"" else name
+            )
+            for name in names
         )
-    return bool(STYLE_VALUE.fullmatch(value))
+    return "url(" not in value.lower() and bool(STYLE_VALUE.fullmatch(value))
+
+
+# Control, format (bidi and zero-width), private, surrogate, unassigned and
+# line or paragraph separator characters: never in text taken from a canvas.
+UNSAFE_CATEGORIES = frozenset({"Cc", "Cf", "Co", "Cs", "Cn", "Zl", "Zp"})
 
 
 def _valid_text(text: str) -> bool:
     return len(text) <= 500 and not any(
-        (ord(ch) < 32 and ch != "\n") or ord(ch) == 127 for ch in text
+        ch != "\n" and unicodedata.category(ch) in UNSAFE_CATEGORIES for ch in text
     )
 
 
@@ -463,6 +469,7 @@ class Frame:
     views: dict[str, View] = field(default_factory=dict)
     children: dict[str | None, list[str]] = field(default_factory=dict)
     index: dict[str, int] = field(default_factory=dict)
+    order: dict[str | None, list[int]] = field(default_factory=dict)
 
     def tracked_parent(self, key: str) -> str | None:
         parent = self.nodes[key].parent
@@ -490,24 +497,21 @@ class Frame:
             text = " ".join(" ".join(texts).split())
             self.views[lp] = View(lp, key, node.tag, parent, style, text)
             self.children.setdefault(parent, []).append(lp)
+            self.order.setdefault(parent, []).append(self.index[key])
 
     def after(self, parent: str | None, key: str) -> str | None:
         """The tracked sibling written before `key` under `parent`, if any."""
-        before = [
-            lp
-            for lp in self.children.get(parent, [])
-            if self.index[self.views[lp].key] < self.index[key]
-        ]
-        return before[-1] if before else None
+        n = bisect.bisect_left(self.order.get(parent, []), self.index[key])
+        return self.children[parent][n - 1] if n else None
 
     def subtree_text(self, key: str) -> str:
         pending = [key]
         while pending:
-            node = self.nodes[pending.pop(0)]
+            node = self.nodes[pending.pop()]
             text = " ".join(" ".join(node.text).split())
             if text:
                 return text if _valid_text(text) else ""
-            pending = node.children + pending
+            pending.extend(reversed(node.children))
         return ""
 
 
@@ -557,13 +561,27 @@ class Report:
     def __init__(self) -> None:
         self.items: list[dict[str, Any]] = []
         self.ignored: list[dict[str, str]] = []
+        self.seen: set[tuple[str, ...]] = set()
+        self.unlisted = 0
 
     def ignore(self, lp: str, prop: str, reason: str) -> None:
         entry = {"id": lp, "reason": reason}
         if prop:
             entry["property"] = prop if re.fullmatch(r"-?[a-z-]{1,40}", prop) else "?"
-        if entry not in self.ignored:
+        key = tuple(entry.values())
+        if key in self.seen:
+            return
+        self.seen.add(key)
+        if len(self.ignored) < MAX_IGNORED:
             self.ignored.append(entry)
+        else:
+            self.unlisted += 1
+
+    def result(self) -> dict[str, Any]:
+        ignored = list(self.ignored)
+        if self.unlisted:
+            ignored.append({"id": "more", "reason": f"{self.unlisted} more not listed"})
+        return {"items": self.items, "ignored": ignored}
 
 
 def _changed_props(base: View, cur: View) -> list[tuple[str, str | None, str | None]]:
@@ -585,49 +603,43 @@ def _added_candidates(base: Frame, cur: Frame, paper: bool, section: bool) -> li
             for k, node in cur.nodes.items()
             if k not in cur.lp_of and k not in cur.bad and (section or node.duplicate)
         }
-    # Topmost new nodes only, and only inside an element LaunchPad wrote.
+    # Topmost new nodes only; in a section, only inside an element LaunchPad wrote.
     return [
         k
         for k in cur.nodes
         if k in keys
         and cur.nodes[k].parent not in keys
-        and cur.tracked_parent(k) is not None
+        and (not section or cur.tracked_parent(k) is not None)
     ]
+
+
+def _shown(value: str | None, valid: bool) -> str | None:
+    """An earlier value, kept out of the report when it would not pass now."""
+    return value if valid else "(not shown: not accepted)"
 
 
 def diff_section(base: Frame, cur: Frame, paper: bool, report: Report) -> None:
     moved: set[str] = set()
+
+    def move(lp: str, was: str | None, now: str | None) -> None:
+        moved.add(lp)
+        after = cur.after(now, cur.views[lp].key)
+        report.items.append(
+            {"kind": "moved", "id": lp, "was": was, "now": now, "after": after}
+        )
+
     for lp, b in base.views.items():
         c = cur.views.get(lp)
         if c is not None and b.parent != c.parent:
-            moved.add(lp)
-            after = cur.after(c.parent, c.key)
-            report.items.append(
-                {
-                    "kind": "moved",
-                    "id": lp,
-                    "was": b.parent,
-                    "now": c.parent,
-                    "after": after,
-                }
-            )
+            move(lp, b.parent, c.parent)
     for parent, order in base.children.items():
         common_base = [
             lp for lp in order if lp in cur.views and cur.views[lp].parent == parent
         ]
-        common_cur = [lp for lp in cur.children.get(parent, []) if lp in common_base]
+        kept = set(common_base)
+        common_cur = [lp for lp in cur.children.get(parent, []) if lp in kept]
         for lp in _out_of_order(common_base, common_cur):
-            moved.add(lp)
-            after = cur.after(parent, cur.views[lp].key)
-            report.items.append(
-                {
-                    "kind": "moved",
-                    "id": lp,
-                    "was": parent,
-                    "now": parent,
-                    "after": after,
-                }
-            )
+            move(lp, parent, parent)
     for lp, b in base.views.items():
         c = cur.views.get(lp)
         if c is None:
@@ -646,15 +658,16 @@ def diff_section(base: Frame, cur: Frame, paper: bool, report: Report) -> None:
                     "kind": "style",
                     "id": lp,
                     "property": prop,
-                    "was": was,
+                    "was": _shown(was, _valid_style(prop, was)),
                     "now": now,
                 }
                 item.update(_binding(_value(b, prop)[0], _value(c, prop)[0]))
                 report.items.append(item)
         if b.text != c.text:
             if _valid_text(c.text):
+                was_text = _shown(b.text, _valid_text(b.text))
                 report.items.append(
-                    {"kind": "text", "id": lp, "was": b.text, "now": c.text}
+                    {"kind": "text", "id": lp, "was": was_text, "now": c.text}
                 )
             else:
                 report.ignore(lp, "", "text not accepted")
@@ -788,11 +801,16 @@ def diff_specimen(base: Frame, cur: Frame, paper: bool, report: Report) -> None:
         for lp, view in cur.views.items()
         if lp.startswith("space-")
     }
-    for item in list(report.items):
-        others = {v for lp, v in spacing.items() if lp != item["id"]}
-        if item["id"].startswith("space-") and item["now"] in others:
-            report.items.remove(item)
-            report.ignore(item["id"], item["property"], "equals another scale entry")
+    counts = Counter(spacing.values())
+    kept_items = []
+    for item in report.items:
+        lp = item["id"]
+        own = 1 if spacing.get(lp) == item["now"] else 0
+        if lp.startswith("space-") and counts[item["now"]] - own > 0:
+            report.ignore(lp, item["property"], "equals another scale entry")
+        else:
+            kept_items.append(item)
+    report.items = kept_items
     if paper:
         for key, node in base.nodes.items():
             if key in base.lp_of or key in base.text_children or key in base.bad:
@@ -813,7 +831,7 @@ def diff_specimen(base: Frame, cur: Frame, paper: bool, report: Report) -> None:
 def _json(path: str) -> Any:
     try:
         return json.loads(_read(path))
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, RecursionError):
         raise CheckError(f"{Path(path).name} is not JSON") from None
 
 
@@ -822,7 +840,7 @@ def _token_list(path: str | None, report: Report) -> dict[str, str]:
         return {}
     data = _json(path)
     entries = data.get("tokens") if isinstance(data, dict) else data
-    if not isinstance(entries, list):
+    if not isinstance(entries, list) or len(entries) > MAX_ELEMENTS:
         raise CheckError("unreadable token list")
     tokens: dict[str, str] = {}
     for entry in entries:
@@ -903,7 +921,7 @@ def run_diff(args: argparse.Namespace) -> dict[str, Any]:
         diff_specimen(base, cur, paper, report)
     else:
         raise CheckError("the baseline mixes section and specimen ids")
-    return {"items": report.items, "ignored": report.ignored}
+    return report.result()
 
 
 # --- png ---------------------------------------------------------------------
@@ -913,37 +931,41 @@ def run_png(section: str, out: str) -> dict[str, str]:
     if not SECTION_NAME.fullmatch(section):
         raise CheckError("the section name must be lowercase letters, digits and -")
     source = Path.home() / "Downloads" / f"{section} _ desktop.png"
-    try:
-        info = os.lstat(source)
-    except OSError:
-        raise CheckError("the picture was not found in Downloads") from None
-    if not stat.S_ISREG(info.st_mode):
-        raise CheckError("the picture in Downloads is not a regular file")
-    if time.time() - info.st_mtime > PNG_AGE_SECONDS:
-        raise CheckError("the picture in Downloads is older than two minutes")
-    if info.st_size > MAX_PNG:
-        raise CheckError("the picture in Downloads is over 20 MB")
-    try:
-        fd = os.open(source, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
-    except OSError:
-        raise CheckError("the picture in Downloads could not be opened") from None
-    with os.fdopen(fd, "rb") as handle:
-        if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-            raise CheckError("the picture in Downloads is not a regular file")
-        data = handle.read(MAX_PNG + 1)
-    if len(data) > MAX_PNG or not data.startswith(PNG_SIGNATURE):
-        raise CheckError("the file in Downloads is not a PNG under 20 MB")
     folder = Path(out)
     if not folder.is_dir():
         raise CheckError("--out is not a folder")
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(source, os.O_RDONLY | nofollow)
+    except FileNotFoundError:
+        raise CheckError("the picture was not found in Downloads") from None
+    except OSError:
+        raise CheckError("the picture in Downloads is not a regular file") from None
+    with os.fdopen(fd, "rb") as handle:
+        info = os.fstat(handle.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            raise CheckError("the picture in Downloads is not a regular file")
+        if not -5 <= time.time() - info.st_mtime <= PNG_AGE_SECONDS:
+            raise CheckError(
+                "the picture in Downloads is not from the last two minutes"
+            )
+        data = handle.read(MAX_PNG + 1)
+    if len(data) > MAX_PNG or not data.startswith(PNG_SIGNATURE):
+        raise CheckError("the file in Downloads is not a PNG under 20 MB")
     target = folder / f"{section}-canvas.png"
     partial = folder / f".{section}-canvas.png.partial"
     try:
-        partial.write_bytes(data)
+        partial.unlink(missing_ok=True)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | nofollow
+        with os.fdopen(os.open(partial, flags, 0o644), "wb") as handle:
+            handle.write(data)
         os.replace(partial, target)
-        source.unlink()
     except OSError as exc:
-        raise CheckError(f"the picture could not be moved: {exc.strerror}") from None
+        raise CheckError(f"the picture could not be saved: {exc.strerror}") from None
+    try:
+        source.unlink()
+    except OSError:
+        raise CheckError("the picture was saved but is still in Downloads") from None
     return {"png": str(target)}
 
 
@@ -981,6 +1003,9 @@ def main(argv: list[str] | None = None) -> int:
             result = run_png(args.section, args.out)
     except CheckError as exc:
         print(f"plugin-canvas-check: {' '.join(str(exc).split())}", file=sys.stderr)
+        return 1
+    except Exception as exc:  # one line, never a traceback, whatever fails
+        print(f"plugin-canvas-check: unexpected {type(exc).__name__}", file=sys.stderr)
         return 1
     json.dump(result, sys.stdout, indent=2)
     sys.stdout.write("\n")

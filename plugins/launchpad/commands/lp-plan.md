@@ -160,7 +160,7 @@ Guide the user through iterative design improvement:
 - User gives feedback → dispatch `lp-design-iterator` (ONE change per iteration)
 - User requests Figma sync → dispatch `lp-figma-design-sync` (requires Figma URL)
 - User requests systematic polish → run `/lp-design-polish`
-- User requests the design canvas (interactive runs only) → run `/lp-design-canvas [section]`. Leave this entry out when the recorded `design.canvas` choice is `none`.
+- User requests the design canvas (interactive runs only) → run `/lp-design-canvas [section]`. Leave this entry out only when the choice is recorded (the `design:` block of `.launchpad/config.yml` has a `canvas_file` line) and is `none`.
 - Skills stay loaded: `frontend-design`, `web-design-guidelines`, `responsive-design`
 
 Session guides user: "Give feedback / Run /lp-design-polish / Open in the design canvas / Provide Figma URL / Say 'looks good'"

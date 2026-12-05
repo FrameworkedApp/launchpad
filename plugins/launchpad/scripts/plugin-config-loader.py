@@ -14,7 +14,9 @@ Contract:
     (auto|rea|browser|fetch|off) and `canvas_file` (string). An invalid value
     keeps the default and adds a warning; an unquoted `off` for
     `reference_capture` reads as "off".
-  - Caller queries the parsed object; never re-reads the file.
+  - Callers query the parsed object and never re-read the file, with one
+    exception: the design canvas choice counts as recorded when the `design:`
+    block has a `canvas_file` line, which the parsed object cannot show.
 
 Usage (CLI):
     plugin-config-loader.py [--repo-root PATH]

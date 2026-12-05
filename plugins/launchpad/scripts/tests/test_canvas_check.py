@@ -707,3 +707,282 @@ def test_png_refuses_a_bad_section_name(tmp_path: Path) -> None:
 
 def test_png_missing_file_exits_1(tmp_path: Path) -> None:
     _refused(tmp_path, lambda path, root: None)
+
+
+# --- Review fixes: bounds, error paths and the remaining branches ----------
+
+
+def _cd_section(tmp_path: Path, old: str, new: str) -> dict:
+    text = (_FIX / "cd-section.source.txt").read_text(encoding="utf-8")
+    assert text.count(old) == 1, old
+    return _diff(
+        "claude-design",
+        _FIX / "cd-section.source.txt",
+        _write(tmp_path, "a.html", text.replace(old, new)),
+    )
+
+
+def _cd_specimen(tmp_path: Path, old: str, new: str) -> dict:
+    text = (_FIX / "cd-specimen.source.txt").read_text(encoding="utf-8")
+    assert text.count(old) == 1, old
+    return _diff(
+        "claude-design",
+        _FIX / "cd-specimen.source.txt",
+        _write(tmp_path, "a.html", text.replace(old, new)),
+    )
+
+
+def _fails(*args: str) -> str:
+    r = _run(*args)
+    assert r.returncode == 1
+    assert r.stdout == ""
+    lines = r.stderr.strip().splitlines()
+    assert len(lines) == 1
+    return lines[0]
+
+
+def test_unmatched_artboard_tags_at_the_cap_finish_quickly(tmp_path: Path) -> None:
+    # Unmatched end tags against a deep stack of skipped elements: each end
+    # tag must not scan the stack.
+    deep = "<head>" + "<i>" * 19_000 + "</b>" * 400_000 + "</head>"
+    body = '<div data-lp-id="e1" style="color: #000000;">x</div>'
+    hostile = _write(tmp_path, "h.html", deep + body)
+    assert 1_500_000 < hostile.stat().st_size <= 2 * 1024 * 1024
+    start = time.monotonic()
+    result = _diff("claude-design", _write(tmp_path, "b.html", body), hostile)
+    assert time.monotonic() - start < 10
+    assert result == {"items": [], "ignored": []}
+    too_many = _write(tmp_path, "t.html", "<head>" + "<i>" * 20_001)
+    assert "tags" in _fails("diff", "--canvas", "claude-design", str(too_many), str(too_many))
+
+
+def test_many_ignored_entries_finish_quickly_and_are_capped(tmp_path: Path) -> None:
+    letters = "abcdefghijklmnopqrstuvwxyz"
+    names = iter(
+        "zz" + a + b + c + d for a in letters for b in letters for c in letters for d in letters
+    )
+    base = "".join(f'<div data-lp-id="e{n}">t</div>' for n in range(1, 2001))
+    cur = "".join(
+        f'<div data-lp-id="e{n}" style="'
+        + ";".join(f"{next(names)}:1" for _ in range(100))
+        + '">t</div>'
+        for n in range(1, 2001)
+    )
+    start = time.monotonic()
+    result = _diff(
+        "claude-design", _write(tmp_path, "b.html", base), _write(tmp_path, "c.html", cur)
+    )
+    assert time.monotonic() - start < 10
+    assert result["items"] == []
+    assert len(result["ignored"]) == 201
+    assert result["ignored"][-1] == {"id": "more", "reason": "199800 more not listed"}
+
+
+@pytest.mark.parametrize(
+    "value",
+    ['Lora", x(y), "b', '"Lora", url(x)', "Lora $(x)"],
+)
+def test_font_families_with_code_are_ignored(tmp_path: Path, value: str) -> None:
+    escaped = value.replace('"', "&quot;")
+    result = _cd_section(
+        tmp_path,
+        "font-family: Lora, Georgia, serif;",
+        f"font-family: {escaped};",
+    )
+    assert result["items"] == []
+    assert _ignored(result) == {("e2", "font-family")}
+
+
+def test_quoted_font_stacks_are_accepted(tmp_path: Path) -> None:
+    result = _cd_section(
+        tmp_path,
+        "font-family: Lora, Georgia, serif;",
+        "font-family: 'Source Serif 4', &quot;Georgia&quot;, serif;",
+    )
+    assert [_key(i) for i in result["items"]] == [("style", "e2", "font-family")]
+    assert result["items"][0]["now"] == "'Source Serif 4', \"Georgia\", serif"
+
+
+@pytest.mark.parametrize(
+    "text", ["\u202eAvery Stone", "Avery\u200bStone", "Avery\U000e0041Stone", "A\ue000B"]
+)
+def test_invisible_and_bidi_characters_are_ignored(tmp_path: Path, text: str) -> None:
+    result = _cd_section(tmp_path, ">Avery Stone</h3>", f">{text}</h3>")
+    assert result["items"] == []
+    assert _ignored(result) == {("e5", "")}
+
+
+def test_an_earlier_value_that_would_not_pass_is_not_shown(tmp_path: Path) -> None:
+    source = (_FIX / "cd-section.source.txt").read_text(encoding="utf-8")
+    before = source.replace(">Avery Stone</h3>", ">Avery\u202eStone</h3>").replace(
+        "color: #2B4C7E;", "color: url(x);"
+    )
+    after = source.replace(">Avery Stone</h3>", ">Avery Lane</h3>").replace(
+        "color: #2B4C7E;", "color: #112233;"
+    )
+    result = _diff(
+        "claude-design", _write(tmp_path, "b.html", before), _write(tmp_path, "a.html", after)
+    )
+    hidden = "(not shown: not accepted)"
+    assert sorted(result["items"], key=_key) == [
+        {"kind": "style", "id": "e10", "property": "color", "was": hidden, "now": "#112233"},
+        {"kind": "text", "id": "e5", "was": hidden, "now": "Avery Lane"},
+    ]
+
+
+def test_claude_design_specimen_structure_edits_are_ignored(tmp_path: Path) -> None:
+    swatch = '<div data-lp-id="color-warning" style="width: 96px; height: 64px; border-radius: 6px; background-color: #B7791F;"></div>'
+    removed = _cd_specimen(tmp_path, swatch, "")
+    assert removed["items"] == []
+    assert [e["reason"] for e in removed["ignored"]] == ["removed from the canvas"]
+    copied = _cd_specimen(tmp_path, swatch, swatch + swatch)
+    assert copied["items"] == []
+    assert [e["reason"] for e in copied["ignored"]] == ["an added element"]
+    text = (_FIX / "cd-specimen.source.txt").read_text(encoding="utf-8")
+    radius = text[text.index('  <div data-lp-id="radius"') : text.index("#E9EDF2;\"></div>\n") + 16]
+    primary = 'border-radius: 6px; background-color: #3D5A80;"></div>'
+    assert text.count(primary) == 1
+    nested = text.replace(radius, "").replace(
+        primary, primary[:-6] + radius.strip() + "</div>"
+    )
+    moved = _diff(
+        "claude-design",
+        _FIX / "cd-specimen.source.txt",
+        _write(tmp_path, "m.html", nested),
+    )
+    assert moved["items"] == []
+    assert "moved on the canvas" in [e["reason"] for e in moved["ignored"]]
+
+
+def test_a_removed_card_is_one_item(tmp_path: Path) -> None:
+    text = (_FIX / "cd-section.source.txt").read_text(encoding="utf-8")
+    start = text.index('    <article data-lp-id="e7"')
+    end = text.index("</article>", start) + len("</article>\n")
+    result = _diff(
+        "claude-design",
+        _FIX / "cd-section.source.txt",
+        _write(tmp_path, "a.html", text[:start] + text[end:]),
+    )
+    assert result["items"] == [{"kind": "removed", "id": "e7"}]
+
+
+def test_reorders_name_the_sibling_before(tmp_path: Path) -> None:
+    text = (_FIX / "cd-section.source.txt").read_text(encoding="utf-8")
+    h2 = text[text.index("  <h2 ") : text.index("</h2>\n") + len("</h2>\n")]
+    link = text[text.index("  <a data-lp-id") : text.index("</a>\n") + len("</a>\n")]
+    swapped = text.replace(h2, "@@H2@@").replace(link, h2).replace("@@H2@@", link)
+    result = _diff(
+        "claude-design", _FIX / "cd-section.source.txt", _write(tmp_path, "a.html", swapped)
+    )
+    moves = sorted(result["items"], key=_key)
+    assert [(m["kind"], m["was"], m["now"]) for m in moves] == [("moved", "e1", "e1")] * len(
+        moves
+    )
+    after = {m["id"]: m["after"] for m in moves}
+    assert after.get("e10", "e10 kept") in (None, "e10 kept")
+    assert after.get("e2", "e2 kept") in ("e3", "e2 kept")
+
+
+def test_claude_design_hostile_ids_are_ignored(tmp_path: Path) -> None:
+    result = _cd_section(tmp_path, 'data-lp-id="e6"', 'data-lp-id="e6; rm -rf x"')
+    assert {e["reason"] for e in result["ignored"]} == {"unreadable id"}
+    assert [i["kind"] for i in result["items"]] == ["removed"]
+
+
+def test_shorthands_compare_with_their_longhands(tmp_path: Path) -> None:
+    same = _cd_section(
+        tmp_path,
+        "border-radius: 8px;\">\n      <h3 data-lp-id=\"e5\"",
+        "border-radius: 8px; border: 1px solid #C9CED6; flex: 1;\">\n      <h3 data-lp-id=\"e5\"",
+    )
+    assert sorted(_key(i) for i in same["items"]) == [
+        ("style", "e4", "border-color"),
+        ("style", "e4", "border-style"),
+        ("style", "e4", "border-width"),
+        ("style", "e4", "flex-basis"),
+        ("style", "e4", "flex-grow"),
+        ("style", "e4", "flex-shrink"),
+    ]
+    assert {i["now"] for i in same["items"]} >= {"#c9ced6", "solid", "1px", "0%"}
+
+
+@pytest.mark.parametrize(
+    ("files", "args", "message"),
+    [
+        ({"b": "<p>x</p>"}, ("claude-design", "b", "b"), "no LaunchPad ids"),
+        (
+            {"b": '<p data-lp-id="e1">x</p><p data-lp-id="radius">y</p>'},
+            ("claude-design", "b", "b"),
+            "mixes section and specimen",
+        ),
+        ({"b": '<p data-lp-id="e1">x</p>', "m": "{}"}, ("claude-design", "b", "b", "--map", "m"), "only for paper"),
+        (
+            {"b": '<p data-lp-id="e1">x</p>', "t": "[]"},
+            ("claude-design", "b", "b", "--tokens", "t", "t"),
+            "only for paper",
+        ),
+        ({"b": '<p data-lp-id="e1">x</p>'}, ("claude-design", "b", "gone"), "cannot read"),
+    ],
+)
+def test_diff_error_paths_exit_1(
+    tmp_path: Path, files: dict[str, str], args: tuple[str, ...], message: str
+) -> None:
+    for name, text in files.items():
+        _write(tmp_path, name, text)
+    canvas, *rest = args
+    paths = [str(tmp_path / a) if (tmp_path / a).exists() or a == "gone" else a for a in rest]
+    assert message in _fails("diff", "--canvas", canvas, *paths)
+
+
+@pytest.mark.parametrize(
+    ("map_text", "tokens_text"),
+    [
+        ("not json", "[]"),
+        ("[1, 2]", "[]"),
+        ('{"56-0": 3}', "[]"),
+        ("[" * 100_000 + "]" * 100_000, "[]"),
+        ("{}", "not json"),
+        ("{}", '{"tokens": 3}'),
+        ("{}", '[{"name": 3, "value": "#000"}]'),
+        ("{}", '[{"name": "--a", "value": [1]}]'),
+        ("{}", json.dumps([{"name": f"--t-{n}", "value": "1"} for n in range(2001)])),
+    ],
+)
+def test_bad_map_and_token_files_exit_1(
+    tmp_path: Path, map_text: str, tokens_text: str
+) -> None:
+    jsx = str(_FIX / "paper-section.source.txt")
+    m = _write(tmp_path, "m.json", map_text)
+    t = _write(tmp_path, "t.json", tokens_text)
+    _fails("diff", "--canvas", "paper", jsx, jsx, "--map", str(m), "--tokens", str(t), str(t))
+
+
+def test_a_folder_is_not_read_as_a_frame(tmp_path: Path) -> None:
+    folder = tmp_path / "dir"
+    folder.mkdir()
+    assert "regular file" in _fails(
+        "diff", "--canvas", "claude-design", str(folder), str(folder)
+    )
+
+
+def test_png_refuses_a_future_file_and_a_missing_out_folder(tmp_path: Path) -> None:
+    def future(path: Path, root: Path) -> None:
+        path.write_bytes(_PNG)
+        later = time.time() + 600
+        os.utime(path, (later, later))
+
+    _refused(tmp_path, future)
+    env, downloads, out = _png_env(tmp_path / "b")
+    (downloads / "team _ desktop.png").write_bytes(_PNG)
+    r = _run("png", "--section", "team", "--out", str(out / "missing"), env=env)
+    assert r.returncode == 1
+    assert (downloads / "team _ desktop.png").exists()
+
+
+def test_a_stray_end_tag_changes_nothing(tmp_path: Path) -> None:
+    result = _cd_section(
+        tmp_path,
+        '      <h3 data-lp-id="e5"',
+        '      </b></span><h3 data-lp-id="e5"',
+    )
+    assert result == {"items": [], "ignored": []}

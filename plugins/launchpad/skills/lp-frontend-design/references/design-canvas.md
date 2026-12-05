@@ -4,7 +4,7 @@
 
 ## Frames
 
-Paper artboards: `LaunchPad design system specimen`, `<section> / desktop` (1280 px wide) and `<section> / mobile` (375 px), height `fit-content`. Claude Design artboard files: `Main.dc.html` (the specimen, always the canvas's first file), `<section>-desktop.dc.html` and `<section>-mobile.dc.html`, each listed in `canvas.json`. Frames are found by name, never by position. `<section>` is lowercase kebab case, `[a-z0-9-]{1,60}`.
+Paper artboards: `LaunchPad design system specimen` (960 px wide), `<section> / desktop` (1280 px wide) and `<section> / mobile` (375 px), height `fit-content`. Claude Design artboard files: `Main.dc.html` (the specimen, always the canvas's first file), `<section>-desktop.dc.html` and `<section>-mobile.dc.html`, each listed in `canvas.json`. Frames are found by name, never by position. `<section>` is lowercase kebab case, `[a-z0-9-]{1,60}`.
 
 ## Ids
 
@@ -22,7 +22,7 @@ A specimen layer binds its property to its token (`var(--color-lp-accent)`). A c
 
 ## Serializing snippet
 
-Run in the browser at one viewport width with the section's root selector and `layer-name` (Paper) or `data-lp-id` (Claude Design). Ids are the same at both widths. Text is escaped, and no other attribute or form value is copied.
+Run in the browser at one viewport width with the section's root selector and `layer-name` (Paper) or `data-lp-id` (Claude Design). Ids are the same at both widths when the page renders the same markup at both. Text is escaped, and no other attribute or form value is copied. It returns `{error}` for an unknown id attribute, a root that is missing, invalid or hidden, or more than 80 visible elements (an SVG's inner shapes are not counted).
 
 <!-- prettier-ignore -->
 ```js
@@ -31,16 +31,30 @@ Run in the browser at one viewport width with the section's root selector and `l
   const PROPS = ["display", "flex-direction", "flex-wrap", "flex-grow", "flex-shrink", "flex-basis", "row-gap", "column-gap", "align-items", "align-self", "align-content", "justify-content", "text-align", "box-sizing", "width", "max-width", "margin-top", "margin-right", "margin-bottom", "margin-left", "padding-top", "padding-right", "padding-bottom", "padding-left", "border-width", "border-style", "border-color", "border-radius", "background-color", "color", "font-family", "font-size", "font-weight", "line-height"];
   const INITIAL = { "flex-direction": "row", "flex-wrap": "nowrap", "flex-grow": "0", "flex-shrink": "1", "flex-basis": "auto", "row-gap": "normal", "column-gap": "normal", "align-items": "normal", "align-self": "auto", "align-content": "normal", "justify-content": "normal", "text-align": "start", "max-width": "none", "border-width": "0px", "border-style": "none", "border-radius": "0px", "background-color": "rgba(0, 0, 0, 0)" };
   const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-  const root = document.querySelector(rootSelector);
+  const FORM = new Set(["textarea", "select", "option", "input"]);
+  if (idAttr !== "layer-name" && idAttr !== "data-lp-id") return { error: "unknown id attribute" };
+  let root;
+  try { root = document.querySelector(rootSelector); } catch { return { error: "invalid root selector" }; }
   if (!root) return { error: "root not found" };
-  const all = [root, ...root.querySelectorAll("*")].filter((el) => !el.closest("script, style, noscript, template, iframe"));
+  const all = [root, ...root.querySelectorAll("*")].filter((el) => !el.closest("script, style, noscript, template, iframe") && !el.parentElement?.closest("svg"));
   const ids = new Map(all.map((el, i) => [el, "e" + (i + 1)]));
-  const visible = (el) => getComputedStyle(el).display !== "none" && el.getBoundingClientRect().width > 0;
+  const seen = new Map();
+  const visible = (el) => {
+    if (!seen.has(el)) {
+      const cs = getComputedStyle(el), r = el.getBoundingClientRect();
+      seen.set(el, cs.display !== "none" && cs.visibility !== "hidden" && (cs.display === "contents" || r.width > 1 || r.height > 1));
+    }
+    return seen.get(el);
+  };
+  if (!visible(root)) return { error: "the root is not visible at this width" };
   if (all.filter(visible).length > 80) return { error: "more than 80 visible elements: choose a narrower root" };
+  const rootBox = root.getBoundingClientRect();
   const elements = [], flattened = [];
   const build = (el) => {
     if (!ids.has(el) || !visible(el)) return "";
     const cs = getComputedStyle(el), id = ids.get(el), name = el.tagName.toLowerCase(), box = el.getBoundingClientRect();
+    const text = FORM.has(name) ? "" : [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(" ").replace(/[ \t\n\r\f]+/g, " ").replace(/^ | $/g, "");
+    if (cs.display === "contents") return esc(text) + [...el.children].map(build).join("");
     const media = name === "img" || name === "svg";
     const tag = !media && TAGS.has(name) ? name : "div";
     const style = PROPS.map((p) => [p, cs.getPropertyValue(p)])
@@ -48,9 +62,8 @@ Run in the browser at one viewport width with the section's root selector and `l
       .map(([p, v]) => `${p}: ${v}`);
     if (media) style.push(`height: ${box.height}px`);
     if (/^(grid|inline|table)/.test(cs.display)) flattened.push(id);
-    const text = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(" ").replace(/\s+/g, " ").trim();
-    elements.push({ id, tag: name, class: el.getAttribute("class") || "", text, box: [box.x, box.y, box.width, box.height].map(Math.round) });
-    const inner = media ? "" : esc(text) + [...el.children].map(build).join("");
+    elements.push({ id, tag: name, class: el.getAttribute("class") || "", text, box: [box.x - rootBox.x, box.y - rootBox.y, box.width, box.height].map(Math.round) });
+    const inner = media || FORM.has(name) ? "" : esc(text) + [...el.children].map(build).join("");
     const attr = idAttr === "layer-name" ? `lp-${id}` : id;
     return `<${tag} ${idAttr}="${attr}" style="${esc(style.join("; "))}">${inner}</${tag}>`;
   };
@@ -58,11 +71,13 @@ Run in the browser at one viewport width with the section's root selector and `l
 };
 ```
 
-`flattened` lists ids whose layout is grid, inline or table, which Paper's `write_html` does not support.
+`flattened` lists ids whose layout is grid, inline or table, which Paper's `write_html` does not support. Hidden elements (`display: none`, `visibility: hidden`, or at most 1 px in both directions) are left out; a `display: contents` wrapper keeps its id but writes only its children. An element's own text is written before its child elements, so text mixed with inline elements is regrouped. Shadow DOM content is not read. Boxes are relative to the root.
 
 ## Read-back
 
-`plugin-canvas-check.py diff` takes the Paper frame's `get_jsx` text with `--map` (the `{node id: layer name}` pairs of the `write_html` result) and `--tokens` (two `get_tokens` lists), or the Claude Design artboard file. Items carry `kind` (`token`, `style`, `text`, `moved`, `added`, `removed`), `id`, and as the kind needs `property`, `was`, `now`, `field` (specimen), `token` with `binding` (`attached` or `detached`), `parent`, `after`, `tag` and `text`. Added elements get ids `added-1`, `added-2` and so on. Entries under `ignored` carry `id`, `reason` and sometimes `property`; a moved element's own width, height and flex changes are ignored as `follows the move`.
+`plugin-canvas-check.py diff` takes the Paper frame's `get_jsx` text with `--map` (the `{node id: layer name}` pairs of the `write_html` result) and `--tokens` (two `get_tokens` lists), or the Claude Design artboard file. Items carry `kind` (`token`, `style`, `text`, `moved`, `added`, `removed`), `id`, and as the kind needs `property`, `was`, `now`, `field` (specimen), `token` with `binding` (`attached` or `detached`), `parent`, `after`, `tag` and `text`. Added elements get ids `added-1`, `added-2` and so on. An earlier value that would not pass the checks today prints as `(not shown: not accepted)`. Entries under `ignored` carry `id`, `reason` and sometimes `property`; a moved element's own width, height and flex changes are ignored as `follows the move`; past 200 entries one last entry, `more`, gives the count not listed.
+
+The command saves the section items the user accepts in `<section>.items.json`, each with `frame` (`desktop` or `mobile`), for `lp-canvas-design-sync`. `token` items and every specimen item are applied by the command itself.
 
 ## State and export
 

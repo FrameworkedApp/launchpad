@@ -66,11 +66,11 @@ In every skip case the calling command continues.
 **Claude Design canvas.** The title is `canvas_file`, or `<project folder name> design` when it is empty; when that default is outside `[A-Za-z0-9 ._-]{1,80}`, ask the user for a title. List the Design artifacts (`list_artifacts` with the Design type; it takes no title) and match that exact title in the returned list.
 
 - One match: use it, and keep its address in `local.json`.
-- None, and `canvas_file` was empty before this run: create a private Design canvas with that title (the specimen artboard is written first, Step 2) and save the title as a double-quoted `canvas_file`.
+- None, and `canvas_file` was empty before this run: create a private Design canvas with that title (the specimen artboard is written first, Step 2) and save the title as a double-quoted `canvas_file`, then print `The canvas title "<title>" is saved in .launchpad/config.yml.`
 - None, and `canvas_file` already held this title: ask `This project's canvas "<title>" is not in this Claude account. Create your own? (yes / skip)`.
 - Several: print `Design canvas: skipped, several canvases are titled "<title>"` and end.
 
-Every save of `canvas_file` is followed by the loader (`--section design`); if it does not print exactly that name, restore the file and say so.
+Every save of `canvas_file` is followed by the loader (`--section design`); if it does not print exactly that name, restore the file and say so. A saved `canvas_file` outside `[A-Za-z0-9 ._-]{1,80}` is never used, shown or matched: print `Design canvas: skipped, the canvas name in .launchpad/config.yml is not a plain name (run /lp-design-canvas choose)` and end.
 
 ## Never overwrite hand work
 
@@ -85,7 +85,7 @@ Before writing a frame that is already on the canvas (Paper: the artboard list f
 **To canvas** (no specimen frame yet, or the user chose to replace it):
 
 1. Build the specimen HTML from DESIGN_SYSTEM.md with the ids and properties of the reference: a swatch per color row that holds a value, the three fonts, the base size, each spacing scale value, and the radius when DESIGN_SYSTEM.md has a Radius line. Each id'd element binds its property to its token. Type-scale steps, and every color or type value that an imported design system's source owns (`${CLAUDE_PLUGIN_ROOT}/skills/lp-frontend-design/references/design-system-contract.md`), are drawn as samples without ids; the owned ones are captioned `from <file>`.
-2. Paper: `create_tokens` (the reference's token names and values), `create_artboard` (`LaunchPad design system specimen`, 960 wide, height `fit-content`), one `write_html`, `finish_working_on_nodes`. Claude Design: the `Main.dc.html` artboard (the canvas's first file) and its `canvas.json` entry.
+2. Paper: `create_tokens` (the reference's token names and values), `create_artboard` (`LaunchPad design system specimen`, at the reference's width, height `fit-content`), one `write_html`, `finish_working_on_nodes`. Claude Design: the `Main.dc.html` artboard (the canvas's first file) and its `canvas.json` entry.
 3. Read it back once and save the baseline: `specimen.source.txt` (Paper: the JSX text block of `get_jsx` on the frame, without the file header; Claude Design: the artboard file as read), and for Paper `specimen.map.json` (the `write_html` result's created nodes) and `specimen.tokens.json` (`get_tokens`).
 4. Print `The specimen is on your canvas (light values only; dark mode is not shown). Edit colors, fonts, spacing and radius there, then run /lp-design-canvas again and I will read your edits back.` For Claude Design also print the canvas link the tool returned.
 
