@@ -1246,18 +1246,19 @@ These amendments change no on-disk schema. `.launchpad/config.yml` `stacks:` sti
 
 `plugin-config-loader.py` reads an optional `design:` mapping. Its three keys configure the optional external design tools; LaunchPad bundles none of them.
 
-| Key                 | Values                                             | Default |
-| ------------------- | -------------------------------------------------- | ------- |
-| `canvas`            | `paper`, `figma`, `none`                           | `none`  |
-| `reference_capture` | `auto`, `rea`, `browser`, `fetch`, `off`           | `auto`  |
-| `paper_file`        | any string (the Paper file of the design specimen) | `""`    |
+| Key                 | Values                                                             | Default |
+| ------------------- | ------------------------------------------------------------------ | ------- |
+| `canvas`            | `paper`, `claude-design`, `none`                                   | `none`  |
+| `reference_capture` | `auto`, `rea`, `browser`, `fetch`, `off`                           | `auto`  |
+| `canvas_file`       | any string (the Paper file name or the Claude Design canvas title) | `""`    |
 
 Loader rules:
 
 - `load()` always returns a `design` key with all three keys. A missing config file, a missing `design:` key or a null `design:` gives the defaults with no error.
 - A `design:` value that is not a mapping gives the defaults and adds `design: expected mapping` to `__errors__`.
 - An enum key holding one of its values is loaded. YAML reads an unquoted `off` (or `no`) as false, so false under `reference_capture` loads as `"off"`. Any other value of either enum key, YAML booleans included, keeps the default and adds `design.<key>=<repr>: expected <a|b|c>`.
-- `paper_file`: a string is loaded and null gives `""`; any other value keeps the default and adds `design.paper_file=<repr>: expected string`.
+- `canvas_file`: a string is loaded and null gives `""`; any other value keeps the default and adds `design.canvas_file=<repr>: expected string`.
+- `paper_file` and the `canvas` value `figma`, seeded or accepted by 2.6.0, are no longer read: `paper_file` is an unknown key and is ignored, and `figma` keeps the default `none` with the enum warning above.
 - Unknown keys inside `design:` are ignored.
 - CLI: `--section design` prints the block, `--section all` includes it, `--get-config-value design.<key>` reads one key, and `--strict` exits 1 on a `design` error as for any section.
 

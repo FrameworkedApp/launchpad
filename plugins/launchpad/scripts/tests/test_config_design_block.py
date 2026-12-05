@@ -3,7 +3,9 @@
 `config.yml.j2` is rendered the way `/lp-define` renders it
 (`lp_define_runner.render_docs`), written to a project, and read back
 through `plugin-config-loader.py`, which must return the three defaults
-with no warnings.
+with no warnings. The block seeds only `reference_capture`: neither `canvas`
+nor `canvas_file` is written, so a new project has not answered the Design
+canvas question yet.
 """
 
 from __future__ import annotations
@@ -28,7 +30,7 @@ assert _spec is not None and _spec.loader is not None
 _loader = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_loader)
 
-DEFAULTS = {"canvas": "none", "reference_capture": "auto", "paper_file": ""}
+DEFAULTS = {"canvas": "none", "reference_capture": "auto", "canvas_file": ""}
 
 
 def _render_config(repo: Path) -> str:
@@ -44,8 +46,12 @@ def _render_config(repo: Path) -> str:
 
 def test_rendered_config_has_design_block(tmp_path: Path) -> None:
     text = _render_config(tmp_path)
-    assert yaml.safe_load(text)["design"] == DEFAULTS
-    assert '\n  paper_file: ""' in text
+    assert yaml.safe_load(text)["design"] == {"reference_capture": "auto"}
+    block = text.split("\ndesign:\n", 1)[1]
+    keys = [line.split(":", 1)[0].strip() for line in block.splitlines()]
+    assert "canvas" not in keys
+    assert "canvas_file" not in keys
+    assert "paper_file" not in text
 
 
 def test_rendered_config_round_trips_through_loader(tmp_path: Path) -> None:
