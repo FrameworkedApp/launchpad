@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import bisect
+import errno
 import functools
 import html
 import importlib.util
@@ -132,7 +133,7 @@ class Node:
 
 
 def _read_regular(path: str | Path, cap: int, what: str) -> tuple[bytes, float]:
-    """At most `cap` bytes of a regular file, and its change time. The file is
+    """At most `cap` bytes of a regular file, and its modification time. The file is
     opened without following a link or blocking on a FIFO, then checked."""
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     fd = os.open(path, flags)
@@ -153,12 +154,20 @@ def _read_regular(path: str | Path, cap: int, what: str) -> tuple[bytes, float]:
     return data, info.st_mtime
 
 
+def _reason(exc: OSError) -> str:
+    return (
+        "it is a link, not a file"
+        if exc.errno == errno.ELOOP
+        else (exc.strerror or "unreadable")
+    )
+
+
 def _read(path: str) -> str:
     name = Path(path).name
     try:
         data, _ = _read_regular(path, MAX_BYTES, name)
     except OSError as exc:
-        raise CheckError(f"cannot read {name}: {exc.strerror}") from None
+        raise CheckError(f"cannot read {name}: {_reason(exc)}") from None
     try:
         return data.decode("utf-8")
     except UnicodeDecodeError:
@@ -318,7 +327,9 @@ def _check_markup(text: str) -> None:
     if not text.rstrip().endswith(">"):
         raise CheckError("the artboard file does not end with a tag")
     if "<![" in text or "<?" in text:
-        raise CheckError("the artboard file holds a <![ or <? section")
+        raise CheckError(
+            "the artboard file contains <![ or <?, which this version does not read"
+        )
     pos = 0
     while (start := text.find("<!--", pos)) >= 0:
         end = text.find("-->", start + 4)
@@ -468,13 +479,24 @@ def _valid_style(prop: str, value: str | None) -> bool:
     return "url(" not in value.lower() and bool(STYLE_VALUE.fullmatch(value))
 
 
+def _joined(text: str, i: int) -> bool:
+    """A joiner sits between two visible characters, never in a run."""
+    if not 0 < i < len(text) - 1:
+        return False
+    before, after = text[i - 1], text[i + 1]
+    return not (before.isspace() or after.isspace() or {before, after} & JOINERS)
+
+
 def _valid_text(text: str) -> bool:
-    return len(text) <= 500 and not any(
-        ch != "\n"
-        and ch not in JOINERS
-        and unicodedata.category(ch) in UNSAFE_CATEGORIES
-        for ch in text
-    )
+    if len(text) > 500:
+        return False
+    for i, ch in enumerate(text):
+        if ch in JOINERS:
+            if not _joined(text, i):
+                return False
+        elif ch != "\n" and unicodedata.category(ch) in UNSAFE_CATEGORIES:
+            return False
+    return True
 
 
 # --- Tracked elements ------------------------------------------------------
@@ -963,7 +985,7 @@ def run_png(section: str, out: str) -> dict[str, str]:
     except FileNotFoundError:
         raise CheckError("the picture was not found in Downloads") from None
     except OSError as exc:
-        raise CheckError(f"the picture in Downloads: {exc.strerror}") from None
+        raise CheckError(f"the picture in Downloads: {_reason(exc)}") from None
     if not -5 <= time.time() - mtime <= PNG_AGE_SECONDS:
         raise CheckError("the picture in Downloads is not from the last two minutes")
     if not data.startswith(PNG_SIGNATURE):

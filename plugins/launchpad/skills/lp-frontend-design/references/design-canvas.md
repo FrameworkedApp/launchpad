@@ -54,8 +54,8 @@ Run in the browser at one viewport width with the section's root selector and `l
   const build = (el) => {
     if (!ids.has(el) || !visible(el)) return "";
     const cs = getComputedStyle(el), id = ids.get(el), name = el.tagName.toLowerCase(), box = el.getBoundingClientRect();
-    const text = FORM.has(name) ? "" : [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(" ").replace(/[ \t\n\r\f]+/g, " ").replace(/^ | $/g, "");
     if (cs.display === "contents") return [...el.children].map(build).join("");
+    const text = FORM.has(name) ? "" : [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(" ").replace(/[ \t\n\r\f]+/g, " ").replace(/^ | $/g, "");
     const media = name === "img" || name === "svg";
     const tag = !media && TAGS.has(name) ? name : "div";
     const style = PROPS.map((p) => [p, cs.getPropertyValue(p)])
@@ -76,7 +76,7 @@ Run in the browser at one viewport width with the section's root selector and `l
 
 ## Read-back
 
-`plugin-canvas-check.py diff` takes the Paper frame's `get_jsx` text with `--map` (the `{node id: layer name}` pairs of the `write_html` result) and `--tokens` (two `get_tokens` lists), or the Claude Design artboard file. Items carry `kind` (`token`, `style`, `text`, `moved`, `added`, `removed`), `id`, and as the kind needs `property`, `was`, `now`, `field` (specimen), `token` with `binding` (`attached` or `detached`), `parent`, `after`, `tag` and `text`. Added elements get ids `added-1`, `added-2` and so on. An earlier value that would not pass the checks today prints as `(not shown: not accepted)`. Entries under `ignored` carry `id`, `reason` and sometimes `property`; a moved element's own width, height and flex changes are ignored as `follows the move`; past 200 entries one last entry, `more`, gives the count not listed.
+An artboard file that contains `<![` or `<?`, holds a comment without its end, or does not end with a tag is not read: the standard HTML parser slows to minutes on such input. `plugin-canvas-check.py diff` takes the Paper frame's `get_jsx` text with `--map` (the `{node id: layer name}` pairs of the `write_html` result) and `--tokens` (two `get_tokens` lists), or the Claude Design artboard file. Items carry `kind` (`token`, `style`, `text`, `moved`, `added`, `removed`), `id`, and as the kind needs `property`, `was`, `now`, `field` (specimen), `token` with `binding` (`attached` or `detached`), `parent`, `after`, `tag` and `text`. Added elements get ids `added-1`, `added-2` and so on. An earlier value that would not pass the checks today prints as `(not shown: not accepted)`. Entries under `ignored` carry `id`, `reason` and sometimes `property`; a moved element's own width, height and flex changes are ignored as `follows the move`; past 200 entries one last entry, `more`, gives the count not listed.
 
 The command saves the section items the user accepts in `<section>.items.json`, each with `frame` (`desktop` or `mobile`), for `lp-canvas-design-sync`. `token` items and every specimen item are applied by the command itself.
 

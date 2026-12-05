@@ -420,3 +420,13 @@ def test_autonomous_band_never_names_the_canvas() -> None:
     for band in ("commands/lp-build.md", "commands/lp-inf.md", "commands/lp-ship.md"):
         assert (PLUGIN / band).is_file(), band
         assert band not in ALLOWLIST
+
+
+def test_step_1_name_check_lets_an_empty_name_reach_the_question() -> None:
+    # A saved name is checked only when it is not empty: an empty canvas_file
+    # is the normal first run and must reach the "Use it?" question.
+    step_1 = _between(_command(), "## Step 1:", "## Never overwrite")
+    check = next(line for line in step_1.splitlines() if "is not a plain name" in line)
+    assert "a saved, non-empty `canvas_file`" in check
+    assert step_1.index(check) < step_1.index("- With `canvas_file` empty, ask")
+    assert "Use it? (yes / I will open another)" in step_1

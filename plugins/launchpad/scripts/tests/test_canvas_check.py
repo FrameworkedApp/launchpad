@@ -801,7 +801,16 @@ def test_quoted_font_stacks_are_accepted(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "text", ["\u202eAvery Stone", "Avery\u200bStone", "Avery\U000e0041Stone", "A\ue000B"]
+    "text",
+    [
+        "\u202eAvery Stone",
+        "Avery\u200bStone",
+        "Avery\U000e0041Stone",
+        "A\ue000B",
+        "Avery\u200d\u200dStone",
+        "\u200dAvery Stone",
+        "Avery \u200dStone",
+    ],
 )
 def test_invisible_and_bidi_characters_are_ignored(tmp_path: Path, text: str) -> None:
     result = _cd_section(tmp_path, ">Avery Stone</h3>", f">{text}</h3>")
@@ -1038,9 +1047,10 @@ def test_an_unclosed_artboard_tail_exits_1_quickly(tmp_path: Path, tail: str) ->
     [
         ("<!--a>" * 300_000, "unclosed comment"),
         ("<!-- x ->" * 200_000, "unclosed comment"),
-        ("<![if x>" * 200_000, "<![ or <? section"),
-        ("<?x>" * 400_000, "<![ or <? section"),
-        ("<![<![ x >", "<![ or <? section"),
+        ("<![if x>" * 200_000, "<![ or <?"),
+        ("<?x>" * 400_000, "<![ or <?"),
+        ("<![<![ x >", "<![ or <?"),
+        ("<!-- a -- >", "unclosed comment"),
     ],
 )
 def test_markup_html_parser_cannot_finish_quickly_exits_1(
