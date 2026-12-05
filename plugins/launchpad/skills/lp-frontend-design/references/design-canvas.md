@@ -4,7 +4,7 @@
 
 ## Frames
 
-Paper artboards: `LaunchPad design system specimen` (960 px wide), `<section> / desktop` (1280 px wide) and `<section> / mobile` (375 px), height `fit-content`. Claude Design artboard files: `Main.dc.html` (the specimen, always the canvas's first file), `<section>-desktop.dc.html` and `<section>-mobile.dc.html`, each listed in `canvas.json`. Frames are found by name, never by position. `<section>` is lowercase kebab case, `[a-z0-9-]{1,60}`.
+Paper artboards: `LaunchPad design system specimen` (960 px wide), `<section> / desktop` (1280 px wide) and `<section> / mobile` (375 px), height `fit-content`. Claude Design artboard files: `Main.dc.html` (the specimen, always the canvas's first file), `<section>-desktop.dc.html` and `<section>-mobile.dc.html`, each listed in `canvas.json`. Frames are found by name, never by position. `<section>` is lowercase kebab case, `[a-z0-9-]{1,60}`, other than `refresh` and `choose`.
 
 ## Ids
 
@@ -22,7 +22,7 @@ A specimen layer binds its property to its token (`var(--color-lp-accent)`). A c
 
 ## Serializing snippet
 
-Run in the browser at one viewport width with the section's root selector and `layer-name` (Paper) or `data-lp-id` (Claude Design). Ids are the same at both widths when the page renders the same markup at both. Text is escaped. The HTML copies no other attribute and no form value; the element records keep the class string so the sync agent can find each element. It returns `{error}` for an unknown id attribute, a root that is missing, invalid, hidden or `display: contents`, or more than 80 visible elements (an SVG's inner shapes are not counted).
+Run in the browser at one viewport width with the section's root selector and `layer-name` (Paper) or `data-lp-id` (Claude Design). Ids are the same at both widths when the page renders the same markup at both. Text is escaped. The HTML copies no other attribute and no form value; the element records keep the class string so the sync agent can find each element. It returns `{error}` for an unknown id attribute, a root that is missing, invalid, hidden, `display: contents` or inside an SVG or a skipped element, or more than 80 visible elements (an SVG's inner shapes are not counted).
 
 <!-- prettier-ignore -->
 ```js
@@ -38,6 +38,7 @@ Run in the browser at one viewport width with the section's root selector and `l
   if (!root) return { error: "root not found" };
   const all = [root, ...root.querySelectorAll("*")].filter((el) => !el.closest("script, style, noscript, template, iframe") && !el.parentElement?.closest("svg"));
   const ids = new Map(all.map((el, i) => [el, "e" + (i + 1)]));
+  if (!ids.has(root)) return { error: "the root is inside an svg or a skipped element" };
   const seen = new Map();
   const visible = (el) => {
     if (!seen.has(el)) {
@@ -54,7 +55,7 @@ Run in the browser at one viewport width with the section's root selector and `l
     if (!ids.has(el) || !visible(el)) return "";
     const cs = getComputedStyle(el), id = ids.get(el), name = el.tagName.toLowerCase(), box = el.getBoundingClientRect();
     const text = FORM.has(name) ? "" : [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(" ").replace(/[ \t\n\r\f]+/g, " ").replace(/^ | $/g, "");
-    if (cs.display === "contents") return esc(text) + [...el.children].map(build).join("");
+    if (cs.display === "contents") return [...el.children].map(build).join("");
     const media = name === "img" || name === "svg";
     const tag = !media && TAGS.has(name) ? name : "div";
     const style = PROPS.map((p) => [p, cs.getPropertyValue(p)])
@@ -71,7 +72,7 @@ Run in the browser at one viewport width with the section's root selector and `l
 };
 ```
 
-`flattened` lists ids whose layout is grid, inline or table, which Paper's `write_html` does not support. Hidden elements (`display: none`, `visibility: hidden`, or at most 1 px in both directions) are left out; a `display: contents` wrapper keeps its id but writes only its children. An element's own text is written before its child elements, so text mixed with inline elements is regrouped. Shadow DOM content is not read. Boxes are relative to the root.
+`flattened` lists ids whose layout is grid, inline or table, which Paper's `write_html` does not support. Hidden elements (`display: none`, `visibility: hidden`, or at most 1 px in both directions) are left out; a `display: contents` wrapper is not written and has no record (its own text is dropped); its number is skipped, so the other ids stay the same. An element's own text is written before its child elements, so text mixed with inline elements is regrouped. Shadow DOM content is not read. Boxes are relative to the root.
 
 ## Read-back
 

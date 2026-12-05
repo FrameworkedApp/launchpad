@@ -42,13 +42,15 @@ State files are written with the file tool into `.harness/design-artifacts/canva
 3. Save: edit the `design:` block (create it if missing) so it holds `canvas: <value>` and `canvas_file: ""`, and remove any `paper_file` line. Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/plugin-config-loader.py" --section design`; if it does not print the chosen value, restore the file and say so.
 4. `none`: print `Design canvas: skipped, no canvas chosen (run /lp-design-canvas choose to pick one)` and end.
 5. `docs/architecture/DESIGN_SYSTEM.md` missing or a stub: print `Design canvas: skipped, docs/architecture/DESIGN_SYSTEM.md not found (run /lp-define-design)` and end.
-6. In a git repository, confirm with `git check-ignore -q .harness/design-artifacts/canvas/x` and `git check-ignore -q .harness/design-artifacts/x-canvas.json` that the state and export files are ignored; if either is not, print `Design canvas: skipped, .harness/design-artifacts is not ignored by git` and end.
+6. In a git repository, confirm with `git check-ignore -q`, one path at a time, that `.harness/design-artifacts/canvas/x`, `.harness/design-artifacts/x-canvas.json`, `.harness/design-artifacts/x-canvas-desktop.jsx` and `.harness/design-artifacts/x-canvas.png` are ignored; if any is not, print `Design canvas: skipped, .harness/design-artifacts is not ignored by git` and end.
 
-A section argument must match `[a-z0-9-]{1,60}` and be neither `refresh` nor `choose`; otherwise print `Design canvas: skipped, a section name is lowercase letters, digits and hyphens` and end.
+A section argument must match `[a-z0-9-]{1,60}` and be neither `refresh` nor `choose`; otherwise print `Design canvas: skipped, a section name is lowercase letters, digits and hyphens, and not refresh or choose` and end.
 
 ## Step 1: Presence, readiness and the canvas
 
 Presence is part 2 of the external tool check, by the rows `Claude Design` and `Paper`.
+
+Before any other use, a saved `canvas_file` outside `[A-Za-z0-9 ._-]{1,80}` is never used, shown or matched: print `Design canvas: skipped, the canvas name in .launchpad/config.yml is not a plain name (run /lp-design-canvas choose)` and end.
 
 - **Claude Design absent.** Print the row's install line, then `Design canvas: skipped, not available in this session`, and end.
 - **Paper tools absent.** Print the Paper row's install line, then `Design canvas: skipped, not installed`, then ask `Installed? (yes / skip this time / switch to no canvas)`. `yes`: check presence once more; still absent, print `Start a new agent session with Paper open, then run the command you were in again.` and end. `skip this time`: end. `switch to no canvas`: save `none` as in Step 0 and end.
@@ -70,7 +72,7 @@ In every skip case the calling command continues.
 - None, and `canvas_file` already held this title: ask `This project's canvas "<title>" is not in this Claude account. Create your own? (yes / skip)`.
 - Several: print `Design canvas: skipped, several canvases are titled "<title>"` and end.
 
-Every save of `canvas_file` is followed by the loader (`--section design`); if it does not print exactly that name, restore the file and say so. A saved `canvas_file` outside `[A-Za-z0-9 ._-]{1,80}` is never used, shown or matched: print `Design canvas: skipped, the canvas name in .launchpad/config.yml is not a plain name (run /lp-design-canvas choose)` and end.
+Every save of `canvas_file` is followed by the loader (`--section design`); if it does not print exactly that name, restore the file and say so.
 
 ## Never overwrite hand work
 

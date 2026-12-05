@@ -57,6 +57,7 @@ SECTION_NAME = re.compile(r"[a-z0-9-]{1,60}")
 SECTION_ID = re.compile(r"e[0-9]{1,4}")
 STYLE_VALUE = re.compile(r"[A-Za-z0-9 .,%#()/_-]{0,200}")
 FAMILY = re.compile(r"[A-Za-z0-9 _-]{1,40}")
+FONT_NAME = re.compile(r"(['\"]?)[A-Za-z0-9 _-]{1,40}\1")  # bare or in matching quotes
 SIZE = re.compile(r"[0-9]{1,4}(?:\.[0-9]{1,3})?(?:px|rem|em)?")
 VAR = re.compile(r"var\((--[a-z0-9-]{1,60})\)")
 PAPER_OPEN = re.compile(
@@ -87,6 +88,12 @@ VOID_TAGS = frozenset(
     {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta",
      "source", "track", "wbr"}
 )  # fmt: skip
+# Control, format (bidi and zero-width), private, surrogate, unassigned and
+# line or paragraph separator characters: never in text taken from a canvas.
+# The zero-width joiner and non-joiner stay: scripts and emoji need them.
+UNSAFE_CATEGORIES = frozenset({"Cc", "Cf", "Co", "Cs", "Cn", "Zl", "Zp"})
+JOINERS = frozenset({"\u200c", "\u200d"})
+NOT_SHOWN = "(not shown: not accepted)"
 SEMANTIC_ROLES = frozenset({"success", "warning", "error", "info"})
 ROLE_LABELS = {"text-primary": "Text (primary)", "text-secondary": "Text (secondary)"}
 FONT_FIELDS = {"heading": "Heading font", "body": "Body font", "mono": "Monospace font"}
@@ -124,24 +131,38 @@ class Node:
     duplicate: bool = False
 
 
+def _read_regular(path: str | Path, cap: int, what: str) -> tuple[bytes, float]:
+    """At most `cap` bytes of a regular file, and its change time. The file is
+    opened without following a link or blocking on a FIFO, then checked."""
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(path, flags)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise CheckError(f"{what} is not a regular file")
+        if info.st_size > cap:
+            raise CheckError(f"{what} is over {cap} bytes")
+        handle = os.fdopen(fd, "rb")
+    except BaseException:
+        os.close(fd)
+        raise
+    with handle:
+        data = handle.read(cap + 1)
+    if len(data) > cap:
+        raise CheckError(f"{what} is over {cap} bytes")
+    return data, info.st_mtime
+
+
 def _read(path: str) -> str:
     name = Path(path).name
     try:
-        info = os.stat(path)
-        if not stat.S_ISREG(info.st_mode):
-            raise CheckError(f"{name} is not a regular file")
-        if info.st_size > MAX_BYTES:
-            raise CheckError(f"{name} is over {MAX_BYTES} bytes")
-        with open(path, "rb") as handle:
-            data = handle.read(MAX_BYTES + 1)
+        data, _ = _read_regular(path, MAX_BYTES, name)
     except OSError as exc:
         raise CheckError(f"cannot read {name}: {exc.strerror}") from None
-    if len(data) > MAX_BYTES:
-        raise CheckError(f"{name} is over {MAX_BYTES} bytes")
     try:
         return data.decode("utf-8")
     except UnicodeDecodeError:
-        raise CheckError(f"{Path(path).name} is not UTF-8 text") from None
+        raise CheckError(f"{name} is not UTF-8 text") from None
 
 
 def _add(nodes: dict[str, Node], node: Node) -> None:
@@ -290,17 +311,27 @@ class _ArtboardParser(HTMLParser):
             self.nodes[self.stack[-1][1]].text.append(data)
 
 
-def parse_artboard(text: str) -> dict[str, Node]:
-    # html.parser rescans an unclosed construct at the end of its input once
-    # per character (quadratic); an artboard file always ends with a tag.
+def _check_markup(text: str) -> None:
+    """Refuse what html.parser rescans to the end of the input over and over
+    (quadratic): an unclosed construct at the end, an unclosed comment, and
+    <![ or <? sections, which an artboard file never holds."""
     if not text.rstrip().endswith(">"):
         raise CheckError("the artboard file does not end with a tag")
+    if "<![" in text or "<?" in text:
+        raise CheckError("the artboard file holds a <![ or <? section")
+    pos = 0
+    while (start := text.find("<!--", pos)) >= 0:
+        end = text.find("-->", start + 4)
+        if end < 0:
+            raise CheckError("the artboard file holds an unclosed comment")
+        pos = end + 3
+
+
+def parse_artboard(text: str) -> dict[str, Node]:
+    _check_markup(text)
     parser = _ArtboardParser()
-    try:
-        parser.feed(text)
-        parser.close()
-    except AssertionError:  # html.parser's own check on a malformed declaration
-        raise CheckError("unreadable artboard markup") from None
+    parser.feed(text)
+    parser.close()
     if not parser.nodes:
         raise CheckError("the artboard has no elements")
     return parser.nodes
@@ -430,26 +461,19 @@ def _typed(kind: str, value: str | None) -> str | None:
 def _valid_style(prop: str, value: str | None) -> bool:
     if value is None:
         return True
-    if prop == "font-family":
-        # Family names only, each bare or inside one pair of matching quotes.
-        names = [entry.strip() for entry in value.split(",")]
+    if prop == "font-family":  # family names only
         return len(value) <= 200 and all(
-            FAMILY.fullmatch(
-                name[1:-1] if len(name) > 1 and name[0] == name[-1] in "'\"" else name
-            )
-            for name in names
+            FONT_NAME.fullmatch(name.strip()) for name in value.split(",")
         )
     return "url(" not in value.lower() and bool(STYLE_VALUE.fullmatch(value))
 
 
-# Control, format (bidi and zero-width), private, surrogate, unassigned and
-# line or paragraph separator characters: never in text taken from a canvas.
-UNSAFE_CATEGORIES = frozenset({"Cc", "Cf", "Co", "Cs", "Cn", "Zl", "Zp"})
-
-
 def _valid_text(text: str) -> bool:
     return len(text) <= 500 and not any(
-        ch != "\n" and unicodedata.category(ch) in UNSAFE_CATEGORIES for ch in text
+        ch != "\n"
+        and ch not in JOINERS
+        and unicodedata.category(ch) in UNSAFE_CATEGORIES
+        for ch in text
     )
 
 
@@ -476,7 +500,6 @@ class Frame:
     views: dict[str, View] = field(default_factory=dict)
     children: dict[str | None, list[str]] = field(default_factory=dict)
     index: dict[str, int] = field(default_factory=dict)
-    order: dict[str | None, list[int]] = field(default_factory=dict)
 
     def tracked_parent(self, key: str) -> str | None:
         parent = self.nodes[key].parent
@@ -504,12 +527,14 @@ class Frame:
             text = " ".join(" ".join(texts).split())
             self.views[lp] = View(lp, key, node.tag, parent, style, text)
             self.children.setdefault(parent, []).append(lp)
-            self.order.setdefault(parent, []).append(self.index[key])
 
     def after(self, parent: str | None, key: str) -> str | None:
         """The tracked sibling written before `key` under `parent`, if any."""
-        n = bisect.bisect_left(self.order.get(parent, []), self.index[key])
-        return self.children[parent][n - 1] if n else None
+        siblings = self.children.get(parent, [])
+        n = bisect.bisect_left(
+            siblings, self.index[key], key=lambda lp: self.index[self.views[lp].key]
+        )
+        return siblings[n - 1] if n else None
 
     def subtree_text(self, key: str) -> str:
         pending = [key]
@@ -568,26 +593,23 @@ class Report:
     def __init__(self) -> None:
         self.items: list[dict[str, Any]] = []
         self.ignored: list[dict[str, str]] = []
-        self.seen: set[tuple[str, ...]] = set()
-        self.unlisted = 0
+        self.seen: set[tuple[str, str, str]] = set()
 
     def ignore(self, lp: str, prop: str, reason: str) -> None:
         entry = {"id": lp, "reason": reason}
         if prop:
             entry["property"] = prop if re.fullmatch(r"-?[a-z-]{1,40}", prop) else "?"
-        key = tuple(entry.values())
-        if key in self.seen:
-            return
-        self.seen.add(key)
-        if len(self.ignored) < MAX_IGNORED:
-            self.ignored.append(entry)
-        else:
-            self.unlisted += 1
+        key = (lp, entry.get("property", ""), reason)
+        if key not in self.seen:
+            self.seen.add(key)
+            if len(self.ignored) < MAX_IGNORED:
+                self.ignored.append(entry)
 
     def result(self) -> dict[str, Any]:
         ignored = list(self.ignored)
-        if self.unlisted:
-            ignored.append({"id": "more", "reason": f"{self.unlisted} more not listed"})
+        if len(self.seen) > len(self.ignored):
+            more = len(self.seen) - len(self.ignored)
+            ignored.append({"id": "more", "reason": f"{more} more not listed"})
         return {"items": self.items, "ignored": ignored}
 
 
@@ -618,11 +640,6 @@ def _added_candidates(base: Frame, cur: Frame, paper: bool, section: bool) -> li
         and cur.nodes[k].parent not in keys
         and (not section or cur.tracked_parent(k) is not None)
     ]
-
-
-def _shown(value: str | None, valid: bool) -> str | None:
-    """An earlier value, kept out of the report when it would not pass now."""
-    return value if valid else "(not shown: not accepted)"
 
 
 def diff_section(base: Frame, cur: Frame, paper: bool, report: Report) -> None:
@@ -665,14 +682,14 @@ def diff_section(base: Frame, cur: Frame, paper: bool, report: Report) -> None:
                     "kind": "style",
                     "id": lp,
                     "property": prop,
-                    "was": _shown(was, _valid_style(prop, was)),
+                    "was": was if _valid_style(prop, was) else NOT_SHOWN,
                     "now": now,
                 }
                 item.update(_binding(_value(b, prop)[0], _value(c, prop)[0]))
                 report.items.append(item)
         if b.text != c.text:
             if _valid_text(c.text):
-                was_text = _shown(b.text, _valid_text(b.text))
+                was_text = b.text if _valid_text(b.text) else NOT_SHOWN
                 report.items.append(
                     {"kind": "text", "id": lp, "was": was_text, "now": c.text}
                 )
@@ -941,30 +958,21 @@ def run_png(section: str, out: str) -> dict[str, str]:
     folder = Path(out)
     if not folder.is_dir():
         raise CheckError("--out is not a folder")
-    nofollow = getattr(os, "O_NOFOLLOW", 0)
     try:
-        # Non-blocking, so a FIFO in place of the picture cannot hang the read.
-        fd = os.open(source, os.O_RDONLY | nofollow | getattr(os, "O_NONBLOCK", 0))
+        data, mtime = _read_regular(source, MAX_PNG, "the picture in Downloads")
     except FileNotFoundError:
         raise CheckError("the picture was not found in Downloads") from None
-    except OSError:
-        raise CheckError("the picture in Downloads is not a regular file") from None
-    with os.fdopen(fd, "rb") as handle:
-        info = os.fstat(handle.fileno())
-        if not stat.S_ISREG(info.st_mode):
-            raise CheckError("the picture in Downloads is not a regular file")
-        if not -5 <= time.time() - info.st_mtime <= PNG_AGE_SECONDS:
-            raise CheckError(
-                "the picture in Downloads is not from the last two minutes"
-            )
-        data = handle.read(MAX_PNG + 1)
-    if len(data) > MAX_PNG or not data.startswith(PNG_SIGNATURE):
-        raise CheckError("the file in Downloads is not a PNG under 20 MB")
+    except OSError as exc:
+        raise CheckError(f"the picture in Downloads: {exc.strerror}") from None
+    if not -5 <= time.time() - mtime <= PNG_AGE_SECONDS:
+        raise CheckError("the picture in Downloads is not from the last two minutes")
+    if not data.startswith(PNG_SIGNATURE):
+        raise CheckError("the file in Downloads is not a PNG")
     target = folder / f"{section}-canvas.png"
     partial = folder / f".{section}-canvas.png.partial"
     try:
         partial.unlink(missing_ok=True)
-        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | nofollow
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL  # O_EXCL refuses a link
         with os.fdopen(os.open(partial, flags, 0o644), "wb") as handle:
             handle.write(data)
         os.replace(partial, target)

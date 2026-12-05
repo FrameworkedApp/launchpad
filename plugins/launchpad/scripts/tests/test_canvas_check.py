@@ -713,28 +713,24 @@ def test_png_missing_file_exits_1(tmp_path: Path) -> None:
 # --- Review fixes: bounds, error paths and the remaining branches ----------
 
 
-def _cd_section(tmp_path: Path, old: str, new: str) -> dict:
-    text = (_FIX / "cd-section.source.txt").read_text(encoding="utf-8")
+def _cd_edit(fixture: str, tmp_path: Path, old: str, new: str) -> dict:
+    text = (_FIX / fixture).read_text(encoding="utf-8")
     assert text.count(old) == 1, old
     return _diff(
-        "claude-design",
-        _FIX / "cd-section.source.txt",
-        _write(tmp_path, "a.html", text.replace(old, new)),
+        "claude-design", _FIX / fixture, _write(tmp_path, "a.html", text.replace(old, new))
     )
+
+
+def _cd_section(tmp_path: Path, old: str, new: str) -> dict:
+    return _cd_edit("cd-section.source.txt", tmp_path, old, new)
 
 
 def _cd_specimen(tmp_path: Path, old: str, new: str) -> dict:
-    text = (_FIX / "cd-specimen.source.txt").read_text(encoding="utf-8")
-    assert text.count(old) == 1, old
-    return _diff(
-        "claude-design",
-        _FIX / "cd-specimen.source.txt",
-        _write(tmp_path, "a.html", text.replace(old, new)),
-    )
+    return _cd_edit("cd-specimen.source.txt", tmp_path, old, new)
 
 
-def _fails(*args: str) -> str:
-    r = _run(*args)
+def _fails(*args: str, env: dict[str, str] | None = None) -> str:
+    r = _run(*args, env=env)
     assert r.returncode == 1
     assert r.stdout == ""
     lines = r.stderr.strip().splitlines()
@@ -935,27 +931,37 @@ def test_diff_error_paths_exit_1(
     assert message in _fails("diff", "--canvas", canvas, *paths)
 
 
+_GOOD_MAP = (_FIX / "paper-section.map.json").read_text(encoding="utf-8")
+
+
 @pytest.mark.parametrize(
-    ("map_text", "tokens_text"),
+    ("map_text", "tokens_text", "message"),
     [
-        ("not json", "[]"),
-        ("[1, 2]", "[]"),
-        ('{"56-0": 3}', "[]"),
-        ("[" * 100_000 + "]" * 100_000, "[]"),
-        ("{}", "not json"),
-        ("{}", '{"tokens": 3}'),
-        ("{}", '[{"name": 3, "value": "#000"}]'),
-        ("{}", '[{"name": "--a", "value": [1]}]'),
-        ("{}", json.dumps([{"name": f"--t-{n}", "value": "1"} for n in range(2001)])),
+        ("not json", "[]", "m.json is not JSON"),
+        ("[1, 2]", "[]", "unreadable node map"),
+        ('{"56-0": 3}', "[]", "unreadable node map"),
+        ("[" * 100_000 + "]" * 100_000, "[]", "m.json is not JSON"),
+        (_GOOD_MAP, "not json", "t.json is not JSON"),
+        (_GOOD_MAP, '{"tokens": 3}', "unreadable token list"),
+        (_GOOD_MAP, '[{"name": 3, "value": "#000"}]', "unreadable token list"),
+        (_GOOD_MAP, '[{"name": "--a", "value": [1]}]', "unreadable token list"),
+        (
+            _GOOD_MAP,
+            json.dumps([{"name": f"--t-{n}", "value": "1"} for n in range(2001)]),
+            "unreadable token list",
+        ),
     ],
 )
 def test_bad_map_and_token_files_exit_1(
-    tmp_path: Path, map_text: str, tokens_text: str
+    tmp_path: Path, map_text: str, tokens_text: str, message: str
 ) -> None:
     jsx = str(_FIX / "paper-section.source.txt")
     m = _write(tmp_path, "m.json", map_text)
     t = _write(tmp_path, "t.json", tokens_text)
-    _fails("diff", "--canvas", "paper", jsx, jsx, "--map", str(m), "--tokens", str(t), str(t))
+    line = _fails(
+        "diff", "--canvas", "paper", jsx, jsx, "--map", str(m), "--tokens", str(t), str(t)
+    )
+    assert message in line
 
 
 def test_a_folder_is_not_read_as_a_frame(tmp_path: Path) -> None:
@@ -975,8 +981,9 @@ def test_png_refuses_a_future_file_and_a_missing_out_folder(tmp_path: Path) -> N
     _refused(tmp_path, future)
     env, downloads, out = _png_env(tmp_path / "b")
     (downloads / "team _ desktop.png").write_bytes(_PNG)
-    r = _run("png", "--section", "team", "--out", str(out / "missing"), env=env)
-    assert r.returncode == 1
+    assert "--out is not a folder" in _fails(
+        "png", "--section", "team", "--out", str(out / "missing"), env=env
+    )
     assert (downloads / "team _ desktop.png").exists()
 
 
@@ -989,30 +996,23 @@ def test_a_stray_end_tag_changes_nothing(tmp_path: Path) -> None:
     assert result == {"items": [], "ignored": []}
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="folder permissions do not bind root")
 def test_png_reports_a_failed_save_and_a_failed_removal(tmp_path: Path) -> None:
     env, downloads, out = _png_env(tmp_path)
     source = downloads / "team _ desktop.png"
     source.write_bytes(_PNG)
     out.chmod(0o500)
     try:
-        assert "could not be saved" in _fails_env(env, out)
+        assert "could not be saved" in _fails("png", "--section", "team", "--out", str(out), env=env)
     finally:
         out.chmod(0o700)
     assert source.exists()
     downloads.chmod(0o500)
     try:
-        assert "still in Downloads" in _fails_env(env, out)
+        assert "still in Downloads" in _fails("png", "--section", "team", "--out", str(out), env=env)
     finally:
         downloads.chmod(0o700)
     assert (out / "team-canvas.png").read_bytes() == _PNG
-
-
-def _fails_env(env: dict[str, str], out: Path) -> str:
-    r = _run("png", "--section", "team", "--out", str(out), env=env)
-    assert r.returncode == 1
-    lines = r.stderr.strip().splitlines()
-    assert len(lines) == 1
-    return lines[0]
 
 
 def test_png_refuses_a_fifo_without_hanging(tmp_path: Path) -> None:
@@ -1033,8 +1033,39 @@ def test_an_unclosed_artboard_tail_exits_1_quickly(tmp_path: Path, tail: str) ->
     assert time.monotonic() - start < 10
 
 
-def test_a_malformed_declaration_exits_1(tmp_path: Path) -> None:
-    bad = _write(tmp_path, "d.html", '<div data-lp-id="e1">x</div><![<![ x >')
-    assert "unreadable artboard" in _fails(
-        "diff", "--canvas", "claude-design", str(bad), str(bad)
+@pytest.mark.parametrize(
+    ("tail", "message"),
+    [
+        ("<!--a>" * 300_000, "unclosed comment"),
+        ("<!-- x ->" * 200_000, "unclosed comment"),
+        ("<![if x>" * 200_000, "<![ or <? section"),
+        ("<?x>" * 400_000, "<![ or <? section"),
+        ("<![<![ x >", "<![ or <? section"),
+    ],
+)
+def test_markup_html_parser_cannot_finish_quickly_exits_1(
+    tmp_path: Path, tail: str, message: str
+) -> None:
+    body = '<div data-lp-id="e1" style="color: #000000;">x</div>'
+    hostile = _write(tmp_path, "h.html", body + tail)
+    assert hostile.stat().st_size <= 2 * 1024 * 1024
+    start = time.monotonic()
+    assert message in _fails("diff", "--canvas", "claude-design", str(hostile), str(hostile))
+    assert time.monotonic() - start < 10
+
+
+def test_closed_comments_and_a_mismatched_tag_change_nothing(tmp_path: Path) -> None:
+    # The missing </p> is closed by </article>, as a browser would close it.
+    result = _cd_section(
+        tmp_path,
+        "Product lead</p>",
+        "Product lead<!-- a note -->",
     )
+    assert result == {"items": [], "ignored": []}
+
+
+def test_zero_width_joiners_are_text(tmp_path: Path) -> None:
+    result = _cd_section(tmp_path, ">Avery Stone</h3>", ">Avery\u200dStone</h3>")
+    assert result["items"] == [
+        {"kind": "text", "id": "e5", "was": "Avery Stone", "now": "Avery\u200dStone"}
+    ]
