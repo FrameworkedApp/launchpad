@@ -1,0 +1,8 @@
+{
+  "tokens": [
+    { "name": "--color-lp-primary", "type": "color", "value": "#2B4C7E" },
+    { "name": "--spacing-lp-16", "type": "spacing", "value": "16px" },
+    { "name": "--spacing-lp-24", "type": "spacing", "value": "24px" },
+    { "name": "--radius-lp", "type": "radius", "value": "6px" }
+  ]
+}

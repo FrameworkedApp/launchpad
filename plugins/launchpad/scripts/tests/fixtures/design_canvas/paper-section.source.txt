@@ -1,0 +1,50 @@
+(
+    <div id="51-0" style={{ backgroundColor: '#FAF8F2', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: '20px', padding: '32px', width: '784px' }}>
+      <div id="52-0" style={{ boxSizing: 'border-box', width: '720px' }}>
+        <div id="53-0" style={{ boxSizing: 'border-box', color: '#222A33', fontFamily: '"Lora-Regular_Bold", "Lora", Georgia, serif', fontSize: '28px', fontWeight: 700, lineHeight: '34px' }}>
+          Meet the team
+        </div>
+      </div>
+      <div id="54-0" style={{ boxSizing: 'border-box', width: '720px' }}>
+        <div id="55-0" style={{ boxSizing: 'border-box', color: '#5A6470', fontFamily: '"Nunito-Regular", "Nunito", system-ui, sans-serif', fontSize: '16px', lineHeight: '22px' }}>
+          Three people keep the sample service running.
+        </div>
+      </div>
+      <div id="56-0" style={{ boxSizing: 'border-box', display: 'flex', gap: '16px', width: '720px' }}>
+        <div id="57-0" style={{ backgroundColor: '#FFFFFF', borderRadius: '8px', boxSizing: 'border-box', display: 'flex', flexBasis: '0%', flexDirection: 'column', flexGrow: '1', flexShrink: '1', gap: '6px', padding: 'var(--spacing-lp-16)', width: '352px' }}>
+          <div id="58-0" style={{ boxSizing: 'border-box', width: '320px' }}>
+            <div id="59-0" style={{ boxSizing: 'border-box', color: '#222A33', fontFamily: '"Nunito-Regular_SemiBold", "Nunito", system-ui, sans-serif', fontSize: '18px', fontWeight: 600, lineHeight: '24px' }}>
+              Avery Stone
+            </div>
+          </div>
+          <div id="5A-0" style={{ boxSizing: 'border-box', width: '320px' }}>
+            <div id="5B-0" style={{ boxSizing: 'border-box', color: '#5A6470', fontFamily: '"Nunito-Regular", "Nunito", system-ui, sans-serif', fontSize: '14px', lineHeight: '20px' }}>
+              Product lead
+            </div>
+          </div>
+        </div>
+        <div id="5C-0" style={{ backgroundColor: '#FFFFFF', borderRadius: '8px', boxSizing: 'border-box', display: 'flex', flexBasis: '0%', flexDirection: 'column', flexGrow: '1', flexShrink: '1', gap: '6px', padding: '20px', width: '352px' }}>
+          <div id="5D-0" style={{ boxSizing: 'border-box', width: '312px' }}>
+            <div id="5E-0" style={{ boxSizing: 'border-box', color: '#222A33', fontFamily: '"Nunito-Regular_SemiBold", "Nunito", system-ui, sans-serif', fontSize: '18px', fontWeight: 600, lineHeight: '24px' }}>
+              Jordan Reyes
+            </div>
+          </div>
+          <div id="5F-0" style={{ boxSizing: 'border-box', width: '312px' }}>
+            <div id="60-0" style={{ boxSizing: 'border-box', color: '#5A6470', fontFamily: '"Nunito-Regular", "Nunito", system-ui, sans-serif', fontSize: '14px', lineHeight: '20px' }}>
+              Support
+            </div>
+          </div>
+        </div>
+      </div>
+      <div id="61-0" style={{ boxSizing: 'border-box', width: '720px' }}>
+        <div id="62-0" style={{ boxSizing: 'border-box', color: '#2B4C7E', fontFamily: '"Nunito-Regular", "Nunito", system-ui, sans-serif', fontSize: '16px', lineHeight: '22px' }}>
+          See all people
+        </div>
+      </div>
+      <div id="63-0" style={{ backgroundColor: '#FFFFFF', borderRadius: '8px', boxSizing: 'border-box', padding: '12px', width: '720px' }}>
+        <div id="64-0" style={{ boxSizing: 'border-box', color: '#5A6470', fontFamily: '"Nunito-Regular", "Nunito", system-ui, sans-serif', fontSize: '14px', lineHeight: '20px' }}>
+          Updated weekly
+        </div>
+      </div>
+    </div>
+  )

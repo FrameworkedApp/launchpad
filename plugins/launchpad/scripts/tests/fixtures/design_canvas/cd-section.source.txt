@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sample section</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<section data-lp-id="e1" style="display: flex; flex-direction: column; gap: 20px; padding: 32px; width: 784px; background-color: #FAF8F2;">
+  <h2 data-lp-id="e2" style="margin: 0px; color: #222A33; font-family: Lora, Georgia, serif; font-size: 28px; font-weight: 700; line-height: 34px;">Q&amp;A with the team</h2>
+  <div data-lp-id="e3" style="display: flex; gap: 16px; width: 720px;">
+    <article data-lp-id="e4" style="display: flex; flex-direction: column; gap: 6px; padding: 16px; width: 352px; background-color: #FFFFFF; border-radius: 8px;">
+      <h3 data-lp-id="e5" style="margin: 0px; color: #222A33; font-size: 18px; font-weight: 600; line-height: 24px;">Avery Stone</h3>
+      <p data-lp-id="e6" style="margin: 0px; color: #5A6470; font-size: 14px; line-height: 20px;">Product lead</p>
+    </article>
+    <article data-lp-id="e7" style="display: flex; flex-direction: column; gap: 6px; padding: 16px; width: 352px; background-color: #FFFFFF; border-radius: 8px;">
+      <h3 data-lp-id="e8" style="margin: 0px; color: #222A33; font-size: 18px; font-weight: 600; line-height: 24px;">Jordan Reyes</h3>
+      <p data-lp-id="e9" style="margin: 0px; color: #5A6470; font-size: 14px; line-height: 20px;">Support</p>
+    </article>
+  </div>
+  <a data-lp-id="e10" style="color: #2B4C7E; font-size: 16px;">See all people</a>
+</section>
+</x-dc>
+</body>
+</html>
