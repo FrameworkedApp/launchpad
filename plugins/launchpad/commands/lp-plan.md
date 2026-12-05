@@ -160,9 +160,10 @@ Guide the user through iterative design improvement:
 - User gives feedback → dispatch `lp-design-iterator` (ONE change per iteration)
 - User requests Figma sync → dispatch `lp-figma-design-sync` (requires Figma URL)
 - User requests systematic polish → run `/lp-design-polish`
+- User requests the design canvas (interactive runs only) → run `/lp-design-canvas [section]`. Leave this entry out when the recorded `design.canvas` choice is `none`.
 - Skills stay loaded: `frontend-design`, `web-design-guidelines`, `responsive-design`
 
-Session guides user: "Give feedback / Run /lp-design-polish / Provide Figma URL / Say 'looks good'"
+Session guides user: "Give feedback / Run /lp-design-polish / Open in the design canvas / Provide Figma URL / Say 'looks good'"
 
 ### Step 2c: Design Review & Audit
 
@@ -171,7 +172,7 @@ Session guides user: "Give feedback / Run /lp-design-polish / Provide Figma URL 
    - `lp-design-ui-auditor` (5 quick checks)
    - `lp-design-responsive-auditor` (6 responsive checks)
    - `lp-design-alignment-checker` (14-dimension audit)
-   - `lp-design-implementation-reviewer` (Figma comparison — IF Figma URL was provided during session)
+   - `lp-design-implementation-reviewer` (Figma or canvas comparison, IF Figma URL was provided during session, or `.harness/design-artifacts/[section]-canvas.json` exists)
    - `/lp-copy-review` (dispatches `review_copy_agents` if configured)
 3. Present findings
 4. IF issues → back to 2b (iterate/fix → re-audit)

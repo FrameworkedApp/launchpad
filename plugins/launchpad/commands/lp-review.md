@@ -228,7 +228,7 @@ The drift report lets downstream agents focus only on legitimate changes, ignori
 - Check if `.harness/design-artifacts/` contains any `*-approved.png` files
 - IF approved design artifacts exist AND `resolved_review_design_agents` is not empty:
   - Dispatch all agents from `resolved_review_design_agents` in parallel except `lp-design-implementation-reviewer`
-  - IF Figma artifacts also exist (`.harness/design-artifacts/*-figma.*`) AND `lp-design-implementation-reviewer` is present in `resolved_review_design_agents`: dispatch it
+  - IF Figma artifacts or a canvas export also exist (`.harness/design-artifacts/*-figma.*` or `.harness/design-artifacts/*-canvas.json`) AND `lp-design-implementation-reviewer` is present in `resolved_review_design_agents`: dispatch it. For each `<section>-canvas.json`, pass the export's fixed file names: `<section>-canvas.json`, `<section>-canvas-desktop` and `<section>-canvas-mobile` (`.jsx` or `.html`), `<section>-canvas.png` when present, and `<section>-approved.png`
 - IF no design artifacts exist: skip design agents entirely
 - IF no design artifacts but diff contains UI-relevant files (`.tsx`, `.css`, `.html` in `apps/web/` or `packages/ui/`): emit P2 warning finding
 

@@ -1022,6 +1022,12 @@ This parallels the existing enrichment hooks: `/lp-define-product` Step 6b write
 
 ---
 
+## Step 10d: Design canvas
+
+Interactive runs only (skipped under --auto, --headless or CI). Run /lp-design-canvas. It asks its one-time question unless the choice is already recorded, and returns here whatever the answer.
+
+---
+
 ## Step 11: Summary and Next Step
 
 After all files are written, present a summary:
@@ -1050,6 +1056,9 @@ Done. Here is what was written:
 - Components: [architecture]
 - State: [management approach]
 - Responsive: [strategy]
+
+Design canvas: [Claude Design / Paper / none / skipped]
+[Only when a specimen was written: The specimen is waiting on your canvas: edit it, then run /lp-design-canvas to read your edits back.]
 
 Recommended next step: Run `/lp-define-architecture` to define your backend structure
 and CI/CD pipeline.

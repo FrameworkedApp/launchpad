@@ -1,8 +1,11 @@
 """Contract tests for the design canvas.
 
 They pin the two external tool check rows (Claude Design and Paper), the
-shared reference file and its agreement with plugin-canvas-check.py, and the
-/lp-design-canvas command's frontmatter, questions and fixed sentences.
+shared reference file and its agreement with plugin-canvas-check.py, the
+/lp-design-canvas command's frontmatter, questions and fixed sentences, the sync
+agent, the wiring in /lp-define-design, /lp-plan, /lp-review and the
+implementation reviewer, and the rule that the autonomous band never names the
+canvas.
 """
 
 from __future__ import annotations
@@ -19,6 +22,10 @@ FRONTEND_SKILL = PLUGIN / "skills/lp-frontend-design/SKILL.md"
 SCRIPT = PLUGIN / "scripts/plugin-canvas-check.py"
 COMMAND = PLUGIN / "commands/lp-design-canvas.md"
 AGENT = PLUGIN / "agents/design/lp-canvas-design-sync.md"
+REVIEWER = PLUGIN / "agents/design/lp-design-implementation-reviewer.md"
+DEFINE_DESIGN = PLUGIN / "commands/lp-define-design.md"
+PLAN = PLUGIN / "commands/lp-plan.md"
+REVIEW = PLUGIN / "commands/lp-review.md"
 NO_CANVAS_CALL_SENTENCE = (
     "This agent makes no canvas call and runs no command: it works only from "
     "the files the command passes."
@@ -282,3 +289,134 @@ def test_agent_fixed_sentences_and_no_host_prefix() -> None:
     assert UNTRUSTED_SENTENCE in text
     assert NO_CANVAS_CALL_SENTENCE in text
     assert "mcp__" not in text
+
+
+# --- AT-7: the wiring --------------------------------------------------------
+
+
+def _between(text: str, start: str, end: str) -> str:
+    return text.split(start, 1)[1].split(end, 1)[0]
+
+
+def test_define_design_step_10d() -> None:
+    text = DEFINE_DESIGN.read_text(encoding="utf-8")
+    assert text.index("## Step 10c:") < text.index("## Step 10d:") < text.index("## Step 11:")
+    step = _between(text, "## Step 10d: Design canvas", "## Step 11:")
+    assert "Interactive runs only" in step
+    assert "/lp-design-canvas" in step
+    summary = _between(text, "## Step 11:", "Recommended next step:")
+    assert "Design canvas: [Claude Design / Paper / none / skipped]" in summary
+
+
+def test_plan_step_2b_and_2c() -> None:
+    text = PLAN.read_text(encoding="utf-8")
+    step_2b = _between(text, "### Step 2b:", "### Step 2c:")
+    bullet = next(line for line in step_2b.splitlines() if "/lp-design-canvas" in line)
+    assert "interactive runs only" in bullet.lower()
+    assert "`none`" in bullet
+    assert "Open in the design canvas" in step_2b
+    step_2c = _between(text, "### Step 2c:", "### Step 2d:")
+    assert ".harness/design-artifacts/[section]-canvas.json" in step_2c
+
+
+def test_review_step_4_5_canvas_glob() -> None:
+    text = REVIEW.read_text(encoding="utf-8")
+    step = _between(text, "## Step 4.5:", "**Copy review dispatch:**")
+    assert ".harness/design-artifacts/*-canvas.json" in step
+    assert ".harness/design-artifacts/*-figma.*" in step
+
+
+def test_reviewer_reads_the_export_as_data() -> None:
+    front = _frontmatter(REVIEWER)
+    assert [line for line in front if line.startswith("tools:")] == ["tools: Read, Grep, Glob"]
+    text = " ".join(REVIEWER.read_text(encoding="utf-8").split())
+    assert UNTRUSTED_SENTENCE in text
+    assert "skip Step 1 and Step 2" in text
+    assert "`not_applied`" in text
+    assert "mcp__" not in text
+
+
+# --- AT-6: the autonomous band never names the canvas ------------------------
+
+# Canvas tool endings from the command's call list. `export` is left out: the
+# word is too common to scan for, and every other ending is distinctive.
+CANVAS_TOOL_ENDINGS = (
+    "get_basic_info",
+    "create_tokens",
+    "create_artboard",
+    "write_html",
+    "finish_working_on_nodes",
+    "get_jsx",
+    "get_tokens",
+    "delete_nodes",
+    "create_from_type",
+    "publish_files",
+    "read_file",
+    "list_files",
+    "list_artifacts",
+)
+CANVAS_NAMES = ("lp-design-canvas", "lp-canvas-design-sync")
+# An ending: not preceded by a letter or digit (a host prefix ends in "_"),
+# and not followed by a name character.
+TOOL_PATTERN = re.compile(
+    r"(?<![A-Za-z0-9])(?:" + "|".join(CANVAS_TOOL_ENDINGS) + r")(?![A-Za-z0-9_])"
+)
+NAME_PATTERN = re.compile("|".join(re.escape(name) for name in CANVAS_NAMES))
+
+# May name the canvas command or agent.
+ALLOWLIST = {
+    "commands/lp-design-canvas.md",
+    "agents/design/lp-canvas-design-sync.md",
+    "skills/lp-frontend-design/references/design-canvas.md",
+    "skills/lp-step-zero/references/external-tool-check.md",
+    "skills/lp-frontend-design/SKILL.md",
+    "commands/lp-define-design.md",
+    "commands/lp-plan.md",
+    "commands/lp-review.md",
+    "agents/design/lp-design-implementation-reviewer.md",
+    "scripts/plugin-canvas-check.py",
+}
+# May also name a canvas tool ending.
+TOOL_ALLOWLIST = {
+    "commands/lp-design-canvas.md",
+    "skills/lp-step-zero/references/external-tool-check.md",
+    "skills/lp-frontend-design/references/design-canvas.md",
+    "scripts/plugin-canvas-check.py",
+}
+TESTS_PREFIX = "scripts/tests/"
+
+
+def _plugin_files() -> list[tuple[str, str]]:
+    files = []
+    for path in sorted(PLUGIN.rglob("*")):
+        if not path.is_file() or "__pycache__" in path.parts:
+            continue
+        rel = path.relative_to(PLUGIN).as_posix()
+        if rel.startswith(TESTS_PREFIX) or "/_vendor/" in f"/{rel}":
+            continue
+        try:
+            files.append((rel, path.read_text(encoding="utf-8")))
+        except UnicodeDecodeError:
+            continue
+    return files
+
+
+def test_scan_patterns_match_a_control_string() -> None:
+    assert TOOL_PATTERN.search("then call `write_html` once")
+    assert TOOL_PATTERN.search("mcp__paper__get_jsx")
+    assert not TOOL_PATTERN.search("rewrite_htmlish and get_jsxs")
+    assert NAME_PATTERN.search("run /lp-design-canvas now")
+    assert NAME_PATTERN.search("dispatch lp-canvas-design-sync")
+
+
+def test_autonomous_band_never_names_the_canvas() -> None:
+    files = _plugin_files()
+    assert len(files) > 100
+    named = {rel for rel, text in files if NAME_PATTERN.search(text)}
+    tools = {rel for rel, text in files if TOOL_PATTERN.search(text)}
+    assert named - ALLOWLIST == set()
+    assert tools - TOOL_ALLOWLIST == set()
+    assert "commands/lp-design-canvas.md" in tools
+    for band in ("commands/lp-build.md", "commands/lp-inf.md", "commands/lp-ship.md"):
+        assert (PLUGIN / band).is_file(), band
+        assert band not in ALLOWLIST
