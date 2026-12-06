@@ -5290,3 +5290,227 @@ State in the command that a question ends the turn when the host has no blocking
 **Notes**
 
 Found in the manual check of the design canvas; revalidate against the current Codex build before building.
+
+#### BL-420 - Sync edits to desktop-only and mobile-only copies of one component as one element
+
+- **Priority**: P3
+- **Status**: TODO
+- **Area**: Plugin / design
+
+**Encountered**
+
+- **Date**: 2026-12-06
+- **Location**: `plugins/launchpad/skills/lp-frontend-design/references/design-canvas.md`, `plugins/launchpad/commands/lp-design-canvas.md`
+- **Scenario**: A section renders a navigation twice, one copy shown only at desktop and one only at mobile.
+
+**Current Behavior**
+
+The markup hash counts hidden elements, so both widths pass the identity check, and the two copies get different ids. An edit to one copy reaches only that copy, while a structure edit is still labelled as applying to both widths.
+
+**Desired Behavior**
+
+An element visible at only one width is marked as such; its structure edits apply to that width's copy only and are labelled that way, or the user is told the other copy is not changed.
+
+**Proposed Fix**
+
+Record per element whether it is visible at desktop, mobile or both (the two snippet runs already know), keep it in `<section>.elements.json`, and use it for the "applies to both widths" label and in the sync agent.
+
+**Notes**
+
+Found in review of the design canvas change. Needs a design choice before building.
+
+#### BL-421 - Reconcile additions and text edits made in both canvas frames
+
+- **Priority**: P3
+- **Status**: TODO
+- **Area**: Plugin / design
+
+**Encountered**
+
+- **Date**: 2026-12-06
+- **Location**: `plugins/launchpad/scripts/plugin-canvas-check.py`, `plugins/launchpad/commands/lp-design-canvas.md`
+- **Scenario**: The user adds the same element, or edits the same element's text differently, in the desktop and mobile frames.
+
+**Current Behavior**
+
+Additions are numbered separately per frame (`added-1` in each can be different elements), and only conflicting structure edits are set aside; two different text edits to one element both reach the sync.
+
+**Desired Behavior**
+
+Matching additions are applied once, and two different edits of one element's text are shown as a conflict for the user to choose.
+
+**Proposed Fix**
+
+Compare additions across frames by parent, placement, tag and text, and treat differing `text` items for one id like conflicting structure edits.
+
+**Notes**
+
+Found in review of the design canvas change.
+
+#### BL-422 - Check spacing edits against the accepted subset and the original Scale line
+
+- **Priority**: P3
+- **Status**: TODO
+- **Area**: Plugin / design
+
+**Encountered**
+
+- **Date**: 2026-12-06
+- **Location**: `plugins/launchpad/scripts/plugin-canvas-check.py`, `plugins/launchpad/commands/lp-design-canvas.md`
+- **Scenario**: The specimen changes 8 to 12 and 12 to 16, and the user accepts only the first.
+
+**Current Behavior**
+
+The duplicate check runs on the canvas's final values, so accepting a subset can leave two entries of 12 in the Scale line, and applying edits one after another can make a later one target an ambiguous entry.
+
+**Desired Behavior**
+
+Each spacing edit targets its entry in the Scale line as it was before the read-back, and the accepted subset is checked for duplicates before anything is written.
+
+**Proposed Fix**
+
+Resolve all spacing targets against the original Scale line first, then validate the line the accepted subset would produce.
+
+**Notes**
+
+Found in review of the design canvas change.
+
+#### BL-423 - Report a token binding change that keeps the same value
+
+- **Priority**: P3
+- **Status**: TODO
+- **Area**: Plugin / design
+
+**Encountered**
+
+- **Date**: 2026-12-06
+- **Location**: `plugins/launchpad/scripts/plugin-canvas-check.py`
+- **Scenario**: A section declaration is changed on the canvas from a token to the same literal value, or from a literal to the token with that value.
+
+**Current Behavior**
+
+Resolved values are compared before bindings, so the change gives no item and no ignored entry.
+
+**Desired Behavior**
+
+A binding-only change is listed, as an item when the code can take it (attach or detach the token) or as an ignored entry otherwise.
+
+**Proposed Fix**
+
+Compare the raw value's token reference alongside the resolved value, and let the sync agent keep an accepted attach or detach.
+
+**Notes**
+
+Found in review of the design canvas change.
+
+#### BL-424 - Give each canvas PNG import its own staging file and report its real outcome
+
+- **Priority**: P3
+- **Status**: TODO
+- **Area**: Plugin / design
+
+**Encountered**
+
+- **Date**: 2026-12-06
+- **Location**: `plugins/launchpad/scripts/plugin-canvas-check.py` (`png`), `plugins/launchpad/commands/lp-design-canvas.md`
+- **Scenario**: Two syncs import a PNG for the same section at once, or an import fails after saving.
+
+**Current Behavior**
+
+Both runs share one `.partial` file per section, and the command prints "the picture was not found in Downloads" for every failure, including a stale file, a failed save, or a saved picture whose download could not be removed.
+
+**Desired Behavior**
+
+Each import stages to its own file and replaces the destination atomically; the command reports the helper's actual outcome and says whether the export has a PNG.
+
+**Proposed Fix**
+
+Use a unique temporary name per run, and print the helper's one-line error in place of the fixed sentence.
+
+**Notes**
+
+Found in review of the design canvas change.
+
+#### BL-425 - Treat !important in canvas shorthands as one declaration
+
+- **Priority**: P3
+- **Status**: TODO
+- **Area**: Plugin / design
+
+**Encountered**
+
+- **Date**: 2026-12-06
+- **Location**: `plugins/launchpad/scripts/plugin-canvas-check.py`
+- **Scenario**: A canvas declaration reads `padding: 4px !important`.
+
+**Current Behavior**
+
+The shorthand is split as if `!important` were a second value, so top and bottom change and left and right are rejected.
+
+**Desired Behavior**
+
+The whole declaration is applied or the whole declaration is ignored.
+
+**Proposed Fix**
+
+Strip and record the priority before expanding shorthands; ignore the declaration while priority is not supported.
+
+**Notes**
+
+Found in review of the design canvas change.
+
+#### BL-426 - Publish a Claude Design refresh against the version that was read
+
+- **Priority**: P3
+- **Status**: TODO
+- **Area**: Plugin / design
+
+**Encountered**
+
+- **Date**: 2026-12-06
+- **Location**: `plugins/launchpad/commands/lp-design-canvas.md`
+- **Scenario**: A collaborator edits the Claude Design canvas between the refresh read-back and the write.
+
+**Current Behavior**
+
+The write fetches the canvas's current version from `list_files` again, so an edit made after the read can be overwritten.
+
+**Desired Behavior**
+
+The write uses the version the read-back saw, and a version conflict restarts the refresh check.
+
+**Proposed Fix**
+
+Keep the version from the read in the step and pass it as `base_version`; on a conflict, read back again.
+
+**Notes**
+
+Found in review of the design canvas change.
+
+#### BL-427 - Allow a section sync-back without the live preview
+
+- **Priority**: P3
+- **Status**: TODO
+- **Area**: Plugin / design
+
+**Encountered**
+
+- **Date**: 2026-12-06
+- **Location**: `plugins/launchpad/commands/lp-design-canvas.md` (Step 3), `plugins/launchpad/commands/lp-plan.md`
+- **Scenario**: The user edits the canvas after the dev server has stopped and runs the section command again.
+
+**Current Behavior**
+
+Step 3 requires a running draft and a browser tool before both branches, so a sync-back that needs only the canvas frames and the saved records is skipped. Separately, the `/lp-plan` menu offers "Open in the design canvas" even when the project chose no canvas.
+
+**Desired Behavior**
+
+Only the to-canvas branch needs the live preview, and the planner shows the canvas option only when a canvas is chosen.
+
+**Proposed Fix**
+
+Move the preview check into "To canvas"; build the `/lp-plan` menu from the same condition as its workflow entry.
+
+**Notes**
+
+Found in review of the design canvas change.
