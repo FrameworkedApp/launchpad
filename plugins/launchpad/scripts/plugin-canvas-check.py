@@ -645,14 +645,17 @@ def _changed_props(base: View, cur: View) -> list[tuple[str, str | None, str | N
     return changes
 
 
-def _tops(frame: Frame, keys: set[str], section: bool) -> list[str]:
-    """Topmost nodes of `keys`; in a section, only inside an element LaunchPad wrote."""
+def _tops(
+    frame: Frame, keys: set[str], section: bool, inside: bool = True
+) -> list[str]:
+    """Topmost nodes of `keys`; in a section, only those inside an element LaunchPad
+    wrote, or with `inside` false only those outside every such element."""
     return [
         k
         for k in frame.nodes
         if k in keys
         and frame.nodes[k].parent not in keys
-        and (not section or frame.tracked_parent(k) is not None)
+        and (not section or (frame.tracked_parent(k) is not None) == inside)
     ]
 
 
@@ -664,17 +667,20 @@ def _untracked(frame: Frame, section: bool) -> set[str]:
     }
 
 
-def _added_candidates(base: Frame, cur: Frame, paper: bool, section: bool) -> list[str]:
+def _added_candidates(
+    base: Frame, cur: Frame, paper: bool, section: bool, inside: bool = True
+) -> list[str]:
     if paper:
         new = {k for k in cur.nodes if k not in base.nodes and k not in cur.bad}
-        return _tops(cur, new, section)
+        return _tops(cur, new, section, inside)
     # Claude Design nodes have no id of their own: an untracked subtree the baseline
     # already holds (an addition read back earlier) is not new.
     known = Counter(
-        _subtree_sig(base, k) for k in _tops(base, _untracked(base, section), section)
+        _subtree_sig(base, k)
+        for k in _tops(base, _untracked(base, section), section, inside)
     )
     out = []
-    for k in _tops(cur, _untracked(cur, section), section):
+    for k in _tops(cur, _untracked(cur, section), section, inside):
         sig = _subtree_sig(cur, k)
         if known[sig] > 0:
             known[sig] -= 1
@@ -695,14 +701,20 @@ def _first_tracked(frame: Frame, key: str) -> str | None:
 
 
 def _subtree_sig(frame: Frame, key: str) -> tuple[Any, ...]:
-    """An untracked subtree by its tracked parent, tags, styles and text."""
+    """An untracked subtree by its tracked parent and its untracked nodes' depth,
+    tags, styles and text; tracked elements inside it are left out, so edits to
+    them do not make a wrapper read as new."""
     parts: list[tuple[Any, ...]] = []
     pending = [(key, 0)]
     while pending:
         k, depth = pending.pop()
         node = frame.nodes[k]
         parts.append((depth, node.tag, tuple(node.style), tuple(node.text)))
-        pending.extend((child, depth + 1) for child in reversed(node.children))
+        pending.extend(
+            (child, depth + 1)
+            for child in reversed(node.children)
+            if child not in frame.lp_of
+        )
     return (frame.tracked_parent(key), tuple(parts))
 
 
@@ -734,6 +746,8 @@ def diff_section(base: Frame, cur: Frame, paper: bool, report: Report) -> None:
             if b.parent not in base.views or b.parent in cur.views:
                 report.items.append({"kind": "removed", "id": lp})
             continue
+        if b.tag != c.tag:
+            report.ignore(lp, "", "its element type changed on the canvas")
         for prop, was, now in _changed_props(b, c):
             if lp in moved and prop in FOLLOWS_MOVE:
                 report.ignore(lp, prop, "follows the move")
@@ -759,6 +773,8 @@ def diff_section(base: Frame, cur: Frame, paper: bool, report: Report) -> None:
                 )
             else:
                 report.ignore(lp, "", "text not accepted")
+    for _ in _added_candidates(base, cur, paper, section=True, inside=False):
+        report.ignore("outside", "", "an element added outside the section")
     added = []
     for key in _added_candidates(base, cur, paper, section=True):
         wrapped = _first_tracked(cur, key)
@@ -840,6 +856,8 @@ def diff_specimen(base: Frame, cur: Frame, paper: bool, report: Report) -> None:
             report.ignore(lp, "", "moved on the canvas")
         if b.text != c.text:
             report.ignore(lp, "", "a typed label")
+        if b.tag != c.tag:
+            report.ignore(lp, "", "its element type changed on the canvas")
         for prop, _, _ in _changed_props(b, c):
             if spec is None or prop != spec[1]:
                 report.ignore(lp, prop, "not a design-system field")
@@ -885,7 +903,12 @@ def diff_specimen(base: Frame, cur: Frame, paper: bool, report: Report) -> None:
         if spec is None:
             continue
         view = cur.views.get(lp)
-        raw = view.style.get(spec[1], ("", ""))[0] if view else ""
+        if view is None:
+            # Only fields drawn with an id are editable: a source-owned field is
+            # drawn without one, so its token is not read back either.
+            report.ignore(lp, name, "no layer for this token on the specimen")
+            continue
+        raw = view.style.get(spec[1], ("", ""))[0]
         if raw == f"var({name})":
             continue
         if raw:

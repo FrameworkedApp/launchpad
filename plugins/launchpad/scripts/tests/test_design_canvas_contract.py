@@ -401,18 +401,45 @@ def test_a_missing_scale_entry_is_not_written() -> None:
 
 def test_sync_keeps_desktop_values_and_advances_only_when_all_items_are_reported() -> None:
     command = " ".join(_command().split())
-    assert "`<section>-desktop.current.txt` (the desktop frame as read now" in command
+    assert "`<section>-desktop.source.txt` (the desktop frame's baseline, before these edits" in command
+    assert "desktop.current.txt" not in command
     assert (
         "Design canvas: stopped at sync; the baselines were not advanced, so the edits "
         "will be read back again" in command
     )
     agent = " ".join(AGENT.read_text(encoding="utf-8").split())
-    assert "<section>-desktop.current.txt" in agent
+    assert "<section>-desktop.source.txt" in agent
+    assert "desktop.current.txt" not in agent
+    assert "A desktop edit the user declined is not in it." in agent
+    assert "when the desktop frame's own item for that property was accepted" in agent
     assert "When the element itself cannot be found there, report the item as unplaced." in agent
     assert "Every accepted item appears once, by its number in `<section>.items.json`" in agent
     assert "A property absent from the element's declarations there has its initial value" in agent
     assert "listed as applied, already present, with no second edit" in agent
     assert "Not reported: <item numbers>. The code may already hold some of the accepted edits" in command
+
+
+def test_sync_records_are_updated_and_paper_share_line_repeats() -> None:
+    command = " ".join(_command().split())
+    agent = " ".join(AGENT.read_text(encoding="utf-8").split())
+    assert "**Records:** <id: tag, class string, text>" in agent
+    assert "Merge the report's element records into `<section>.elements.json`" in command
+    assert "its `box` stays" in command
+    step = _between(command, "**To canvas:**", "**Sync back**")
+    assert "For Paper also print, every time: `New Paper files are link-accessible" in step
+    assert "only for the fields drawn with an id" in command
+
+
+def test_reference_lists_the_unapplied_edits_a_refresh_must_see() -> None:
+    reference = " ".join(REFERENCE.read_text(encoding="utf-8").split())
+    script = SCRIPT.read_text(encoding="utf-8")
+    for reason in (
+        "its element type changed on the canvas",
+        "an element added outside the section",
+        "no layer for this token on the specimen",
+    ):
+        assert f"`{reason}`" in reference, reason
+        assert f'"{reason}"' in script, reason
 
 
 def test_review_dispatches_canvas_and_figma_separately() -> None:

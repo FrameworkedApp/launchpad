@@ -925,6 +925,77 @@ def test_a_new_wrapper_around_existing_elements_is_not_applied(tmp_path: Path) -
     ]
 
 
+def test_a_tag_change_and_an_element_outside_the_section_are_reported(
+    tmp_path: Path,
+) -> None:
+    # Neither can be applied, but both are hand edits: they must show as ignored
+    # entries so a refresh asks before replacing the frame.
+    retagged = _cd_section(
+        tmp_path,
+        '<p data-lp-id="e6" style="margin: 0px; color: #5A6470; font-size: 14px; '
+        'line-height: 20px;">Product lead</p>',
+        '<h1 data-lp-id="e6" style="margin: 0px; color: #5A6470; font-size: 14px; '
+        'line-height: 20px;">Product lead</h1>',
+    )
+    assert retagged == {
+        "items": [],
+        "ignored": [{"id": "e6", "reason": "its element type changed on the canvas"}],
+    }
+    beside = _cd_section(
+        tmp_path, "</section>\n</x-dc>", '</section>\n<p style="color: #222A33;">Beside</p>\n</x-dc>'
+    )
+    assert beside == {
+        "items": [],
+        "ignored": [{"id": "outside", "reason": "an element added outside the section"}],
+    }
+
+
+def test_an_existing_wrapper_around_the_section_is_not_new(tmp_path: Path) -> None:
+    # A wrapper already in the baseline stays known when an element inside the
+    # section changes: only the text edit is reported.
+    text = (_FIX / "cd-section.source.txt").read_text(encoding="utf-8")
+    text = text.replace("<x-dc>\n<helmet>", "<x-dc>\n<div class=\"board\">\n<helmet>", 1)
+    text = text.replace("</section>\n</x-dc>", "</section>\n</div>\n</x-dc>", 1)
+    assert text.count('<div class="board">') == 1 and text.count("</div>\n</x-dc>") == 1
+    before = _write(tmp_path, "b.html", text)
+    after = _write(tmp_path, "a.html", text.replace("Avery Stone", "Avery Lane", 1))
+    result = _diff("claude-design", before, after)
+    assert result == {
+        "items": [{"kind": "text", "id": "e5", "was": "Avery Stone", "now": "Avery Lane"}],
+        "ignored": [],
+    }
+
+
+def test_a_token_with_no_layer_on_the_specimen_is_not_read_back(tmp_path: Path) -> None:
+    # A source-owned field is drawn without an id; a change to a token of that name
+    # must not reach DESIGN_SYSTEM.md.
+    before = json.loads((_FIX / "paper-tokens-before.json").read_text(encoding="utf-8"))
+    before["tokens"].append({"name": "--color-lp-accent", "type": "color", "value": "#AA5500"})
+    after = json.loads(json.dumps(before))
+    after["tokens"][-1]["value"] = "#00AA55"
+    source = _FIX / "paper-specimen.source.txt"
+    result = _diff(
+        "paper",
+        source,
+        source,
+        "--map",
+        str(_FIX / "paper-specimen.map.json"),
+        "--tokens",
+        str(_write(tmp_path, "b.json", json.dumps(before))),
+        str(_write(tmp_path, "a.json", json.dumps(after))),
+    )
+    assert result == {
+        "items": [],
+        "ignored": [
+            {
+                "id": "color-accent",
+                "reason": "no layer for this token on the specimen",
+                "property": "--color-lp-accent",
+            }
+        ],
+    }
+
+
 def test_a_removed_card_is_one_item(tmp_path: Path) -> None:
     text = (_FIX / "cd-section.source.txt").read_text(encoding="utf-8")
     start = text.index('    <article data-lp-id="e7"')
