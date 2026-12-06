@@ -4965,10 +4965,12 @@ Every command that calls the lite check today passes `--require`, so no command 
 
 ---
 
-#### BL-409 - See and edit the design by hand on a canvas, and read the edits back
+#### BL-409 - v2.7.0: See and edit the design by hand on a canvas, and read the edits back
+
+**Status (2026-12-06)**: SHIPPED in v2.7.0 (PR #268): `/lp-design-canvas`, the `lp-canvas-design-sync` agent, `plugin-canvas-check.py` and the wiring in `/lp-define-design`, `/lp-plan` and `/lp-review`. Follow-ups are BL-410 to BL-427.
 
 - **Priority**: P2
-- **Status**: IN_PROGRESS
+- **Status**: DONE
 - **Area**: Plugin / design
 
 **Encountered**
