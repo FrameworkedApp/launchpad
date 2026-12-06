@@ -1,0 +1,30 @@
+(
+    <div id="31-0" style={{ backgroundColor: '#FAF8F2', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: '24px', padding: '40px', width: '100%' }}>
+      <div id="32-0" style={{ boxSizing: 'border-box', color: '#222A33', fontFamily: '"Lora-Regular_Bold", "Lora", Georgia, serif', fontSize: '28px', fontWeight: 700, lineHeight: '34px' }}>
+        Sample design system
+      </div>
+      <div id="33-0" style={{ boxSizing: 'border-box', display: 'flex', gap: '12px' }}>
+        <div id="34-0" style={{ backgroundColor: 'var(--color-lp-primary)', borderRadius: '6px', boxSizing: 'border-box', flexShrink: 0, height: '64px', width: '96px' }} />
+        <div id="35-0" style={{ backgroundColor: '#FDFBF7', borderColor: '#C9CED6', borderRadius: '6px', borderStyle: 'solid', borderWidth: '1px', boxSizing: 'border-box', flexShrink: 0, height: '64px', width: '96px' }} />
+        <div id="36-0" style={{ backgroundColor: '#4D7C5A', borderRadius: '6px', boxSizing: 'border-box', flexShrink: 0, height: '72px', width: '96px' }} />
+      </div>
+      <div id="37-0" style={{ boxSizing: 'border-box', color: '#222A33', fontFamily: '"Merriweather-Regular_Bold", "Merriweather", Georgia, serif', fontSize: '22px', fontWeight: 700, lineHeight: '28px' }}>
+        Heading font
+      </div>
+      <div id="38-0" style={{ boxSizing: 'border-box', color: '#222A33', fontFamily: '"Nunito-Regular", "Nunito", system-ui, sans-serif', fontSize: '16px', lineHeight: '22px' }}>
+        Body font
+      </div>
+      <div id="39-0" style={{ boxSizing: 'border-box', color: '#222A33', fontFamily: '"Nunito-Regular", "Nunito", system-ui, sans-serif', fontSize: '16px', lineHeight: '22px' }}>
+        Base size
+      </div>
+      <div id="3A-0" style={{ alignItems: 'end', boxSizing: 'border-box', display: 'flex', gap: '8px' }}>
+        <div id="3B-0" style={{ backgroundColor: '#3D5A80', boxSizing: 'border-box', flexShrink: 0, height: '20px', width: '16px' }} />
+        <div id="3C-0" style={{ backgroundColor: '#3D5A80', boxSizing: 'border-box', flexShrink: 0, height: '20px', width: 'var(--spacing-lp-16)' }} />
+        <div id="3D-0" style={{ backgroundColor: '#3D5A80', boxSizing: 'border-box', flexShrink: 0, height: '20px', width: '28px' }} />
+      </div>
+      <div id="3E-0" style={{ backgroundColor: '#E9EDF2', borderRadius: 'var(--radius-lp)', boxSizing: 'border-box', height: '64px', width: '96px' }} />
+      <div id="3F-0" style={{ boxSizing: 'border-box', color: '#222A33', fontFamily: '"Lora-Regular_Bold", "Lora", Georgia, serif', fontSize: '24px', fontWeight: 700, lineHeight: '28px' }}>
+        Heading sample 22
+      </div>
+    </div>
+  )

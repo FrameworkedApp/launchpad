@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sample specimen</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.example.test/css?family=Lora&amp;family=Nunito&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 900px; box-sizing: border-box; padding: 40px; display: flex; flex-direction: column; gap: 24px; background-color: #FAF8F2; color: #222A33; font-family: Nunito, sans-serif;">
+  <h1 style="margin: 0; font-family: 'Lora', serif; font-size: 28px; font-weight: 700;">Sample design system</h1>
+  <div style="display: flex; flex-direction: row; gap: 12px;">
+    <div data-lp-id="color-primary" style="width: 96px; height: 64px; border-radius: 6px; background-color: #3D5A80;"></div>
+    <div data-lp-id="color-text-primary" style="width: 96px; height: 64px; border-radius: 6px; background-color: #222A33;"></div>
+    <div data-lp-id="color-warning" style="width: 96px; height: 64px; border-radius: 6px; background-color: rgb(196, 122, 20);"></div>
+  </div>
+  <div data-lp-id="font-heading" style="font-family: 'Lora', Georgia, serif; font-size: 22px; font-weight: 700;">Heading font</div>
+  <div data-lp-id="font-body" style="font-family: Nunito, system-ui, sans-serif; font-size: 16px;">Body font</div>
+  <div data-lp-id="size-base" style="font-size: 16px;">Base size 16</div>
+  <div style="display: flex; flex-direction: row; gap: 8px; align-items: flex-end;">
+    <div data-lp-id="space-8" style="width: 8px; height: 20px; background-color: #3D5A80;"></div>
+    <div data-lp-id="space-16" style="width: 16px; height: 20px; background-color: #3D5A80;"></div>
+  </div>
+  <div data-lp-id="radius" style="width: 96px; height: 64px; border-radius: 6px; border-radius: 10px; background-color: #E9EDF2;"></div>
+  <div style="font-family: 'Lora', serif; font-size: 26px;">Heading sample</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":900,"height":600}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

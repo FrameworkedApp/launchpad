@@ -113,9 +113,9 @@ def test_per_value_count_floors_satisfied():
 
 
 def test_total_agent_count_self_consistent():
-    """Scope counts match the 39-file plugin agent corpus."""
+    """Scope counts match the 40-file plugin agent corpus."""
     files = _all_agent_files()
-    assert len(files) == 39, f"expected 39 agents on disk; found {len(files)}"
+    assert len(files) == 40, f"expected 40 agents on disk; found {len(files)}"
     by_scope: dict[str, int] = {}
     for f in files:
         scope = _read_frontmatter(f)["stack_scope"]
@@ -123,7 +123,7 @@ def test_total_agent_count_self_consistent():
     assert by_scope.get("core_pipeline") == 16, by_scope
     assert by_scope.get("stack:any") == 15, by_scope
     assert by_scope.get("stack:go") == 1, by_scope
-    assert by_scope.get("design_quality") == 6, by_scope
+    assert by_scope.get("design_quality") == 7, by_scope
     assert by_scope.get("skill_quality") == 1, by_scope
     assert sum(by_scope.values()) == len(files)
 

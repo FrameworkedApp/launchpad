@@ -1,7 +1,8 @@
 """The `design:` section of `.launchpad/config.yml` in plugin-config-loader.py.
 
 One parametrized test covers the loader rules (defaults, enums, the unquoted
-`off` reading, invalid values and `paper_file`); four CLI tests cover
+`off` reading, invalid values, `canvas_file` and the dropped `paper_file`);
+four CLI tests cover
 `--section design`, `--section all`, `--get-config-value` and `--strict`.
 """
 
@@ -24,7 +25,7 @@ _mod = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_mod)
 load = _mod.load
 
-DEFAULTS = {"canvas": "none", "reference_capture": "auto", "paper_file": ""}
+DEFAULTS = {"canvas": "none", "reference_capture": "auto", "canvas_file": ""}
 
 
 def _repo(tmp_path: Path, config_yml: str | None) -> Path:
@@ -47,16 +48,23 @@ CASES = [
         "design: [a, b]\n", DEFAULTS, ["design: expected mapping"], id="list"
     ),
     pytest.param(
-        "design:\n  canvas: paper\n  reference_capture: rea\n  paper_file: Specimen\n",
-        {"canvas": "paper", "reference_capture": "rea", "paper_file": "Specimen"},
+        "design:\n  canvas: paper\n  reference_capture: rea\n"
+        '  canvas_file: "Acme Specimen"\n',
+        {"canvas": "paper", "reference_capture": "rea", "canvas_file": "Acme Specimen"},
         [],
         id="all-valid",
     ),
     pytest.param(
-        "design:\n  canvas: figma\n  reference_capture: browser\n",
-        {**DEFAULTS, "canvas": "figma", "reference_capture": "browser"},
+        "design:\n  canvas: claude-design\n  reference_capture: browser\n",
+        {**DEFAULTS, "canvas": "claude-design", "reference_capture": "browser"},
         [],
-        id="figma-browser",
+        id="claude-design-browser",
+    ),
+    pytest.param(
+        "design:\n  canvas: figma\n",
+        DEFAULTS,
+        ["design.canvas='figma': expected paper|claude-design|none"],
+        id="figma-dropped",
     ),
     pytest.param(
         "design:\n  reference_capture: fetch\n",
@@ -97,32 +105,44 @@ CASES = [
     pytest.param(
         "design:\n  canvas: off\n",
         DEFAULTS,
-        ["design.canvas=False: expected paper|figma|none"],
+        ["design.canvas=False: expected paper|claude-design|none"],
         id="canvas-yaml-false",
     ),
     pytest.param(
         "design:\n  canvas: sketch\n",
         DEFAULTS,
-        ["design.canvas='sketch': expected paper|figma|none"],
+        ["design.canvas='sketch': expected paper|claude-design|none"],
         id="canvas-unknown",
     ),
     pytest.param(
         "design:\n  canvas: 3\n",
         DEFAULTS,
-        ["design.canvas=3: expected paper|figma|none"],
+        ["design.canvas=3: expected paper|claude-design|none"],
         id="canvas-int",
     ),
     pytest.param(
-        "design:\n  paper_file:\n",
+        "design:\n  canvas_file:\n",
         DEFAULTS,
         [],
-        id="paper-file-null",
+        id="canvas-file-null",
     ),
     pytest.param(
-        "design:\n  paper_file: 42\n",
+        "design:\n  canvas_file: 42\n",
         DEFAULTS,
-        ["design.paper_file=42: expected string"],
-        id="paper-file-int",
+        ["design.canvas_file=42: expected string"],
+        id="canvas-file-int",
+    ),
+    pytest.param(
+        'design:\n  canvas: none\n  paper_file: ""\n',
+        DEFAULTS,
+        [],
+        id="paper-file-from-2-6-0-ignored",
+    ),
+    pytest.param(
+        "design:\n  paper_file: Specimen\n",
+        DEFAULTS,
+        [],
+        id="paper-file-not-read",
     ),
     pytest.param(
         "design:\n  canvas: paper\n  extra: 1\n",
@@ -179,4 +199,6 @@ def test_cli_strict_exits_1_on_design_error(tmp_path: Path) -> None:
     repo = _repo(tmp_path, "design:\n  canvas: sketch\n")
     r = _cli(repo, "--strict", "--section", "design")
     assert r.returncode == 1
-    assert "WARN: design.canvas='sketch': expected paper|figma|none" in r.stderr
+    assert (
+        "WARN: design.canvas='sketch': expected paper|claude-design|none" in r.stderr
+    )

@@ -23,7 +23,7 @@ review_design_agents:
   - lp-design-ui-auditor
   - lp-design-responsive-auditor
   - lp-design-alignment-checker
-  - lp-design-implementation-reviewer # conditional — only dispatched when Figma artifacts exist
+  - lp-design-implementation-reviewer # conditional: only dispatched when Figma artifacts or a canvas export exist
 
 # Copy review agents — dispatched during design workflow by /lp-copy-review
 # Populated by downstream projects (e.g., BuiltForm adds copy-auditor)

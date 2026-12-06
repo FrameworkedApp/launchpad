@@ -197,7 +197,7 @@ LaunchPad is MIT-licensed and open-source. Every claim above maps to a file you 
 | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 5-file governance kernel             | Open `docs/architecture/REPOSITORY_STRUCTURE.md`, `lefthook.yml`, `.launchpad/config.yml`, `.harness/`, `docs/architecture/`. Tests verify the file set materializes on `/lp-define`.                                       |
 | Compound learning loop               | Walk `docs/solutions/` and read any entry. 14-category taxonomy with YAML-validated frontmatter.                                                                                                                            |
-| 44 commands, 39 agents, 16 skills    | Browse `plugins/launchpad/commands/`, `plugins/launchpad/agents/`, `plugins/launchpad/skills/`.                                                                                                                             |
+| 45 commands, 40 agents, 16 skills    | Browse `plugins/launchpad/commands/`, `plugins/launchpad/agents/`, `plugins/launchpad/skills/`.                                                                                                                             |
 | Multi-agent review dispatch          | Read `.launchpad/agents.yml` and the 16 review agents in `plugins/launchpad/agents/review/`. Dispatch logic is in the `/lp-review` command file.                                                                            |
 | 0.60 confidence threshold + P1 floor | Specified in the `/lp-review` command file and enforced in code. Suppression audit trail at `.harness/observations/`.                                                                                                       |
 | Stack-aware dispatch                 | `stack_scope:` frontmatter on every agent file. Test coverage: `test_define` + `test_pipeline_matrix`, part of the Python suite (more than 2,500 tests passing at v2.5.0).                                                  |
@@ -232,6 +232,8 @@ If your design system was made elsewhere, put its token files in the repository 
 
 To build something modeled on one part of an existing web page, run **`/lp-rea-study <url> <the part>`**. It studies that part with REA and a browser tool, whichever you have installed, and writes a reference blueprint to `docs/ui/references/`. `/lp-shape-section` and `/lp-plan` then build the part with new code in your own design system; the page's source, text and media are never copied.
 
+To see and shape the design by hand, pick a design canvas: Claude Design (in a Claude session with artifact tools) or Paper (a desktop app that also works in Codex). **`/lp-design-canvas`** puts your design system on the canvas as a specimen, and a section's first draft at desktop and mobile widths. Edit by hand, run it again, and it lists exactly your edits; the ones you accept go into `DESIGN_SYSTEM.md`, or into the section's code through the `lp-canvas-design-sync` agent. Code stays canonical, autonomous runs never touch the canvas, and LaunchPad installs neither tool. `/lp-define-design` asks once which canvas you want; "No canvas" keeps the flow as it was.
+
 Full workflow guide: [HOW_IT_WORKS.md](docs/guides/HOW_IT_WORKS.md).
 
 ---
@@ -242,8 +244,8 @@ LaunchPad ships as a plugin for Claude Code and Codex with:
 
 | Component       | Count     | What it covers                                                                                                               |
 | --------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Slash commands  | 44        | The brainstorm, define, plan, build, review, resolve, ship, and learn lifecycle, plus `/lp-conductor` for multi-session work |
-| Sub-agents      | 39        | 6 namespaces: research, review, resolve, design, skills, document-review                                                     |
+| Slash commands  | 45        | The brainstorm, define, plan, build, review, resolve, ship, and learn lifecycle, plus `/lp-conductor` for multi-session work |
+| Sub-agents      | 40        | 6 namespaces: research, review, resolve, design, skills, document-review                                                     |
 | Skills          | 16        | Reusable instruction sets for design, planning, review, compound docs                                                        |
 | Runtime scripts | several   | Stack detector, polyglot adapter, Jinja2 doc generator, install scripts                                                      |
 | Test suite      | 12 suites | Adapters, config loader, stack detector, pipeline integration, install-paths regression                                      |
@@ -261,7 +263,7 @@ LaunchPad/
 │   ├── .codex-plugin/
 │   │   └── plugin.json         # Codex package manifest
 │   ├── commands/               # /lp-* slash commands
-│   ├── agents/                 # 39 sub-agents across 6 namespaces
+│   ├── agents/                 # 40 sub-agents across 6 namespaces
 │   ├── skills/                 # reusable instruction sets
 │   ├── codex/skills/lp/        # one Codex router over canonical files
 │   └── scripts/                # runtime scripts + stack adapters

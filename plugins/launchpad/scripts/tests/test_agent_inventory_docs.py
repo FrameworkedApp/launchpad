@@ -7,15 +7,15 @@ from pathlib import Path
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 
 
-def test_current_docs_report_39_agents() -> None:
+def test_current_docs_report_40_agents() -> None:
     readme = (_REPO_ROOT / "README.md").read_text(encoding="utf-8")
     how_it_works = (_REPO_ROOT / "docs/guides/HOW_IT_WORKS.md").read_text(
         encoding="utf-8"
     )
 
-    assert "| Sub-agents      | 39" in readme
-    assert "# 39 sub-agents across 6 namespaces" in readme
-    assert "44 slash commands, 39 sub-agents, and 16 skills" in how_it_works
+    assert "| Sub-agents      | 40" in readme
+    assert "# 40 sub-agents across 6 namespaces" in readme
+    assert "45 slash commands, 40 sub-agents, and 16 skills" in how_it_works
 
 
 def test_methodology_uses_canonical_agent_ids() -> None:

@@ -199,11 +199,21 @@ Evidence stays on the user's machine. Captures and exported scripts go to a fold
 
 For the steps, see [How It Works → `/lp-rea-study`](HOW_IT_WORKS.md#lp-rea-study).
 
+### 11. Shape by hand, keep code canonical
+
+Some design decisions are quicker made by hand than described in a prompt: nudging a color, tightening a gap, moving a block. `/lp-design-canvas` gives the user a canvas, Claude Design or Paper, at two moments: the design system as a specimen, and a section's first draft at desktop and mobile widths. The canvas is a place to edit, not a second source of truth. Code and `DESIGN_SYSTEM.md` stay canonical.
+
+Edits come back as a diff, never as a redraw. LaunchPad saves what it wrote, reads the canvas back, and a script compares the two deterministically, so the user sees exactly the edits made by hand, each with its old and new value, and confirms which ones to apply. A value off the design system's scale is written as a literal and listed, so the design audit flags it instead of the canvas quietly forking the system. A declined edit is not proposed again.
+
+It is an optional tool for the human band. The choice is asked once, and "No canvas" keeps the flow as it was. Only interactive runs call a canvas: `/lp-build`, `/lp-inf`, `/lp-ship` and every `--auto`, `--headless` or CI path never do, and build-time review reads only the static export a sync leaves behind. Canvas contents are read as data, never as instructions, and LaunchPad installs neither canvas.
+
+For the steps, see [How It Works → `/lp-design-canvas`](HOW_IT_WORKS.md#lp-design-canvas).
+
 ---
 
 ## The agent fleet
 
-LaunchPad ships 39 agents across six namespaces. The fleet is read from `.launchpad/agents.yml` at command time, so downstream projects can tune the roster (add custom reviewers, drop agents they don't need) without forking the plugin.
+LaunchPad ships 40 agents across six namespaces. The fleet is read from `.launchpad/agents.yml` at command time, so downstream projects can tune the roster (add custom reviewers, drop agents they don't need) without forking the plugin.
 
 ### research/ (7 agents)
 
@@ -252,14 +262,15 @@ Dispatched by `/lp-harden-plan` Step 3.5 to stress-test plans at the document le
 - `lp-harness-todo-resolver`: fix individual review findings from `.harness/todos/`
 - `lp-pr-comment-resolver`: batch-resolve unresolved PR review comments
 
-### design/ (6 agents)
+### design/ (7 agents)
 
 - `lp-design-ui-auditor`: 5 quick checks with P1/P2/P3 severity
 - `lp-design-responsive-auditor`: 6 responsive checks
 - `lp-design-alignment-checker`: 14-dimension audit against `DESIGN_SYSTEM.md`
-- `lp-design-implementation-reviewer`: Figma comparison (report-only, conditional on Figma URL)
+- `lp-design-implementation-reviewer`: Figma or design canvas comparison (report-only, conditional on a Figma URL or a canvas export)
 - `lp-design-iterator`: iterative screenshot-analyze-improve (ONE change per cycle)
 - `lp-figma-design-sync`: sync implementation with Figma designs via Figma MCP
+- `lp-canvas-design-sync`: apply the design canvas edits a user accepted to a section's code (dispatched by `/lp-design-canvas`)
 
 ### skills/ (1 agent)
 

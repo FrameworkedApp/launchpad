@@ -10,10 +10,13 @@ Contract:
     sections log a warning; required sections fail hard.
   - `commands.*` is always-array; any `""` or scalar is coerced to a list
   - `design` (optional external design tools) always returns its three keys:
-    `canvas` (paper|figma|none), `reference_capture` (auto|rea|browser|fetch|off)
-    and `paper_file` (string). An invalid value keeps the default and adds a
-    warning; an unquoted `off` for `reference_capture` reads as "off".
-  - Caller queries the parsed object; never re-reads the file.
+    `canvas` (paper|claude-design|none), `reference_capture`
+    (auto|rea|browser|fetch|off) and `canvas_file` (string). An invalid value
+    keeps the default and adds a warning; an unquoted `off` for
+    `reference_capture` reads as "off".
+  - Callers query the parsed object and never re-read the file, with one
+    exception: the design canvas choice counts as recorded when the `design:`
+    block has a `canvas_file` line, which the parsed object cannot show.
 
 Usage (CLI):
     plugin-config-loader.py [--repo-root PATH]
@@ -144,13 +147,13 @@ def _coerce_commands(commands: dict[str, Any]) -> dict[str, list[str]]:
 # --- Design section (optional external design tools) ---
 
 _DESIGN_ENUMS: dict[str, tuple[str, ...]] = {
-    "canvas": ("paper", "figma", "none"),
+    "canvas": ("paper", "claude-design", "none"),
     "reference_capture": ("auto", "rea", "browser", "fetch", "off"),
 }
 
 
 def _design_defaults() -> dict[str, str]:
-    return {"canvas": "none", "reference_capture": "auto", "paper_file": ""}
+    return {"canvas": "none", "reference_capture": "auto", "canvas_file": ""}
 
 
 def _load_design(raw: Any, errors: list[str]) -> dict[str, str]:
@@ -177,14 +180,14 @@ def _load_design(raw: Any, errors: list[str]) -> dict[str, str]:
             design[key] = val
         else:
             errors.append(f"design.{key}={val!r}: expected {'|'.join(allowed)}")
-    if "paper_file" in raw:
-        val = raw["paper_file"]
+    if "canvas_file" in raw:
+        val = raw["canvas_file"]
         if val is None:
-            design["paper_file"] = ""
+            design["canvas_file"] = ""
         elif isinstance(val, str):
-            design["paper_file"] = val
+            design["canvas_file"] = val
         else:
-            errors.append(f"design.paper_file={val!r}: expected string")
+            errors.append(f"design.canvas_file={val!r}: expected string")
     return design
 
 
