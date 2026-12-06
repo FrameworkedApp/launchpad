@@ -5232,3 +5232,59 @@ Compare the frames with their baselines through `plugin-canvas-check.py diff` be
 **Notes**
 
 Left out of the design canvas change on purpose; revalidate against the canvas tools before building.
+
+#### BL-418 - Warn at canvas read-back when a move splits an element out of its parent
+
+- **Priority**: P3
+- **Status**: TODO
+- **Area**: Plugin / design
+
+**Encountered**
+
+- **Date**: 2026-12-06
+- **Location**: `plugins/launchpad/scripts/plugin-canvas-check.py`, `plugins/launchpad/commands/lp-design-canvas.md`
+- **Scenario**: One hand move of a card on a Claude Design canvas was stored as two moves: the card left its grid and its heading stayed in the grid.
+
+**Current Behavior**
+
+The read-back lists both moves and the sync applies them as stored, which splits the card in the code. The implementation review flags it later.
+
+**Desired Behavior**
+
+When a moved element leaves a parent that keeps some of its former children, or a parent loses all of them, the item list marks the move so the user can decline it before the sync.
+
+**Proposed Fix**
+
+In `diff`, compare each moved element's old and new parent with its siblings' moves and add a warning to the item; the command shows it beside the item.
+
+**Notes**
+
+Found in the manual check of the design canvas.
+
+#### BL-419 - Make Codex runs of /lp-design-canvas wait for each answer before writing to the canvas
+
+- **Priority**: P3
+- **Status**: TODO
+- **Area**: Plugin / design
+
+**Encountered**
+
+- **Date**: 2026-12-06
+- **Location**: `plugins/launchpad/commands/lp-design-canvas.md`
+- **Scenario**: In Codex, a section run found frames with no record on this machine.
+
+**Current Behavior**
+
+Codex posted the "no record of it" questions as text and went on to the next step in the same turn. Nothing was replaced only because the draft step then skipped.
+
+**Desired Behavior**
+
+Any run that cannot hold for an answer ends its turn after asking, and writes to the canvas only after the user's reply.
+
+**Proposed Fix**
+
+State in the command that a question ends the turn when the host has no blocking question tool, and add a contract test for the wording.
+
+**Notes**
+
+Found in the manual check of the design canvas; revalidate against the current Codex build before building.
