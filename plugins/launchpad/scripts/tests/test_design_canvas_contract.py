@@ -243,6 +243,21 @@ def test_installed_question_only_when_paper_tools_are_absent() -> None:
     absent = _bullet(text, "Paper tools absent.")
     assert INSTALLED_QUESTION in absent
     assert "install line" in absent
+    # Both lines ride in the question, in this order: a host may hide text written
+    # just before a question.
+    assert "Ask one question" in absent
+    assert "each on its own line" in absent
+    assert (
+        absent.index("install line")
+        < absent.index("`Design canvas: skipped, not installed`")
+        < absent.index(INSTALLED_QUESTION)
+    )
+
+
+def test_export_synced_at_is_a_utc_time() -> None:
+    reference = (PLUGIN / "skills/lp-frontend-design/references/design-canvas.md").read_text()
+    assert "`synced_at` is the UTC time" in reference
+    assert "`date -u +%Y-%m-%dT%H:%M:%SZ`" in reference
 
 
 def test_not_running_line_without_install_line() -> None:
