@@ -645,23 +645,54 @@ def _changed_props(base: View, cur: View) -> list[tuple[str, str | None, str | N
     return changes
 
 
-def _added_candidates(base: Frame, cur: Frame, paper: bool, section: bool) -> list[str]:
-    if paper:
-        keys = {k for k in cur.nodes if k not in base.nodes and k not in cur.bad}
-    else:
-        keys = {
-            k
-            for k, node in cur.nodes.items()
-            if k not in cur.lp_of and k not in cur.bad and (section or node.duplicate)
-        }
-    # Topmost new nodes only; in a section, only inside an element LaunchPad wrote.
+def _tops(frame: Frame, keys: set[str], section: bool) -> list[str]:
+    """Topmost nodes of `keys`; in a section, only inside an element LaunchPad wrote."""
     return [
         k
-        for k in cur.nodes
+        for k in frame.nodes
         if k in keys
-        and cur.nodes[k].parent not in keys
-        and (not section or cur.tracked_parent(k) is not None)
+        and frame.nodes[k].parent not in keys
+        and (not section or frame.tracked_parent(k) is not None)
     ]
+
+
+def _untracked(frame: Frame, section: bool) -> set[str]:
+    return {
+        k
+        for k, node in frame.nodes.items()
+        if k not in frame.lp_of and k not in frame.bad and (section or node.duplicate)
+    }
+
+
+def _added_candidates(base: Frame, cur: Frame, paper: bool, section: bool) -> list[str]:
+    if paper:
+        new = {k for k in cur.nodes if k not in base.nodes and k not in cur.bad}
+        return _tops(cur, new, section)
+    # Claude Design nodes have no id of their own: an untracked subtree the baseline
+    # already holds (an addition read back earlier) is not new.
+    known = Counter(
+        _subtree_sig(base, k) for k in _tops(base, _untracked(base, section), section)
+    )
+    out = []
+    for k in _tops(cur, _untracked(cur, section), section):
+        sig = _subtree_sig(cur, k)
+        if known[sig] > 0:
+            known[sig] -= 1
+        else:
+            out.append(k)
+    return out
+
+
+def _subtree_sig(frame: Frame, key: str) -> tuple[Any, ...]:
+    """An untracked subtree by its tracked parent, tags, styles and text."""
+    parts: list[tuple[Any, ...]] = []
+    pending = [(key, 0)]
+    while pending:
+        k, depth = pending.pop()
+        node = frame.nodes[k]
+        parts.append((depth, node.tag, tuple(node.style), tuple(node.text)))
+        pending.extend((child, depth + 1) for child in reversed(node.children))
+    return (frame.tracked_parent(key), tuple(parts))
 
 
 def diff_section(base: Frame, cur: Frame, paper: bool, report: Report) -> None:
@@ -825,7 +856,12 @@ def diff_specimen(base: Frame, cur: Frame, paper: bool, report: Report) -> None:
         if spec is None:
             continue
         view = cur.views.get(lp)
-        if view and view.style.get(spec[1], ("", ""))[0] == f"var({name})":
+        raw = view.style.get(spec[1], ("", ""))[0] if view else ""
+        if raw == f"var({name})":
+            continue
+        if raw:
+            # The layer no longer uses the token, so the layer's own value wins.
+            report.ignore(lp, name, "the layer no longer uses this token")
             continue
         now = _typed(spec[0], after)
         if now is None:

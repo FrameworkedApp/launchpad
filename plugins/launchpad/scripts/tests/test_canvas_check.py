@@ -181,6 +181,20 @@ def test_paper_specimen_detached_layer_wins_over_its_token(tmp_path: Path) -> No
     ]
 
 
+def test_paper_specimen_layer_detached_at_its_value_keeps_it(tmp_path: Path) -> None:
+    # The swatch keeps its old value as a literal while its former token changes:
+    # the layer's own value wins, so nothing changes in DESIGN_SYSTEM.md.
+    after = (_FIX / "paper-specimen.source.txt").read_text(encoding="utf-8")
+    after = after.replace(
+        "backgroundColor: 'var(--color-lp-primary)'", "backgroundColor: '#3D5A80'"
+    )
+    result = _paper_specimen(
+        _FIX / "paper-specimen.source.txt", _write(tmp_path, "a.jsx", after)
+    )
+    assert [i for i in result["items"] if i["id"] == "color-primary"] == []
+    assert ("color-primary", "--color-lp-primary") in _ignored(result)
+
+
 def test_paper_section_sync_back() -> None:
     result = _paper_section(
         _FIX / "paper-section.source.txt", _FIX / "paper-section.current.txt"
@@ -326,6 +340,24 @@ def test_claude_design_untouched_pairs_give_no_items() -> None:
     for name in ("cd-specimen.source.txt", "cd-section.source.txt"):
         path = _FIX / name
         assert _diff("claude-design", path, path) == {"items": [], "ignored": []}
+
+
+def test_claude_design_additions_already_in_the_baseline_are_not_new(
+    tmp_path: Path,
+) -> None:
+    # After a sync the baseline holds the added elements (still without ids): a
+    # second read of the same frame proposes nothing, and a further addition is
+    # the only new item.
+    current = _FIX / "cd-section.current.txt"
+    assert _diff("claude-design", current, current) == {"items": [], "ignored": []}
+    text = current.read_text(encoding="utf-8")
+    anchor = "On call this week</span>"
+    assert text.count(anchor) == 1
+    again = text.replace(anchor, anchor + "<span>On call next week</span>")
+    result = _diff("claude-design", current, _write(tmp_path, "a.html", again))
+    assert [(i["kind"], i["text"]) for i in result["items"]] == [
+        ("added", "On call next week")
+    ]
 
 
 def test_claude_design_specimen_read_back() -> None:

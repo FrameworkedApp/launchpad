@@ -339,6 +339,41 @@ def test_review_step_4_5_canvas_glob() -> None:
     step = _between(text, "## Step 4.5:", "**Copy review dispatch:**")
     assert ".harness/design-artifacts/*-canvas.json" in step
     assert ".harness/design-artifacts/*-figma.*" in step
+    # A canvas export alone dispatches the implementation reviewer: its bullet is a
+    # top-level one, not nested under the approved-screenshot bullet.
+    lines = [line for line in step.splitlines() if "canvas export exists" in line]
+    assert len(lines) == 1
+    assert lines[0].startswith("- IF a canvas export exists, with or without")
+    assert "lp-design-implementation-reviewer" in lines[0]
+
+
+def test_questions_wait_for_the_answer() -> None:
+    text = " ".join(_command().split())
+    assert "Every question waits for its answer" in text
+    assert (
+        "Where the host has no tool that holds for an answer, the question is the "
+        "last line printed and the turn ends there" in text
+    )
+
+
+def test_baselines_are_bound_to_their_canvas_and_frame() -> None:
+    text = " ".join(_command().split())
+    for key in ("`canvas`", "`canvas_id`", "`frames`"):
+        assert key in _between(text, "## Never overwrite hand work", "Before writing")
+    assert "A baseline is present only when all three match" in text
+    reference = REFERENCE.read_text(encoding="utf-8")
+    assert "`canvas_id`" in reference
+    assert "a baseline counts only when these match" in reference
+
+
+def test_both_widths_must_render_the_same_markup() -> None:
+    reference = REFERENCE.read_text(encoding="utf-8")
+    block = re.search(r"```js\n(.*?)```", reference, re.S)
+    assert block is not None
+    assert "return { html: build(root), elements, flattened, markup };" in block.group(1)
+    text = " ".join(_command().split())
+    assert "When the two results' `markup` differ" in text
+    assert "Design canvas: skipped, the section renders different markup" in text
 
 
 def test_reviewer_reads_the_export_as_data() -> None:

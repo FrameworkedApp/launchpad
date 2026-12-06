@@ -22,7 +22,7 @@ A specimen layer binds its property to its token (`var(--color-lp-accent)`). A c
 
 ## Serializing snippet
 
-Run in the browser at one viewport width with the section's root selector and `layer-name` (Paper) or `data-lp-id` (Claude Design). Ids are the same at both widths when the page renders the same markup at both. Text is escaped. The HTML copies no other attribute and no form value; the element records keep the class string so the sync agent can find each element. It returns `{error}` for an unknown id attribute, a root that is missing, invalid, hidden, `display: contents` or inside an SVG or a skipped element, or more than 80 visible elements (an SVG's inner shapes are not counted).
+Run in the browser at one viewport width with the section's root selector and `layer-name` (Paper) or `data-lp-id` (Claude Design). Ids are the same at both widths when the page renders the same markup at both; `markup` is a hash of every element's tag in document order, and the command stops when the two widths' fingerprints differ. Text is escaped. The HTML copies no other attribute and no form value; the element records keep the class string so the sync agent can find each element. It returns `{error}` for an unknown id attribute, a root that is missing, invalid, hidden, `display: contents` or inside an SVG or a skipped element, or more than 80 visible elements (an SVG's inner shapes are not counted).
 
 <!-- prettier-ignore -->
 ```js
@@ -38,6 +38,8 @@ Run in the browser at one viewport width with the section's root selector and `l
   if (!root) return { error: "root not found" };
   const all = [root, ...root.querySelectorAll("*")].filter((el) => !el.closest("script, style, noscript, template, iframe") && !el.parentElement?.closest("svg"));
   const ids = new Map(all.map((el, i) => [el, "e" + (i + 1)]));
+  let markup = all.length;
+  for (const el of all) for (const c of el.tagName + " ") markup = (markup * 31 + c.charCodeAt(0)) | 0;
   if (!ids.has(root)) return { error: "the root is inside an svg or a skipped element" };
   const seen = new Map();
   const visible = (el) => {
@@ -68,7 +70,7 @@ Run in the browser at one viewport width with the section's root selector and `l
     const attr = idAttr === "layer-name" ? `lp-${id}` : id;
     return `<${tag} ${idAttr}="${attr}" style="${esc(style.join("; "))}">${inner}</${tag}>`;
   };
-  return { html: build(root), elements, flattened };
+  return { html: build(root), elements, flattened, markup };
 };
 ```
 
@@ -82,6 +84,6 @@ The command saves the section items the user accepts in `<section>.items.json`, 
 
 ## State and export
 
-State, in `.harness/design-artifacts/canvas/` (git-ignored, one machine): `<frame>.source.txt` (the baseline: Paper's JSX text block without the file header, or the artboard file), `<frame>.current.txt` (the read-back), `<frame>.map.json` (Paper), `<section>.elements.json` (the snippet's records), `<section>.items.json` (the accepted items), `specimen.tokens.json` and `specimen.tokens.current.json` (Paper), and `local.json` (the Paper file id or the Claude Design artifact address). `<frame>` is `specimen`, `<section>-desktop` or `<section>-mobile`.
+State, in `.harness/design-artifacts/canvas/` (git-ignored, one machine): `<frame>.source.txt` (the baseline: Paper's JSX text block without the file header, or the artboard file), `<frame>.current.txt` (the read-back), `<frame>.map.json` (Paper), `<section>.elements.json` (the snippet's records), `<section>.items.json` (the accepted items), `specimen.tokens.json` and `specimen.tokens.current.json` (Paper), and `local.json` (`canvas`, `canvas_id`: the Paper file id or the Claude Design artifact address, and `frames`: each frame's name with its frame id; a baseline counts only when these match). `<frame>` is `specimen`, `<section>-desktop` or `<section>-mobile`.
 
 Export, in `.harness/design-artifacts/` after a section sync, read by build-time review by these fixed names: `<section>-canvas-desktop` and `-mobile` (`.jsx` for Paper, `.html` for Claude Design: the baselines after the sync), `<section>-canvas.png` (Paper only) and `<section>-canvas.json`: `{"schema": 1, "section": "...", "canvas": "...", "synced_at": "...", "not_applied": [{"id": "...", "property": "...", "reason": "declined" | "unplaced"}]}`, where `synced_at` is the UTC time of the sync in ISO 8601, from `date -u +%Y-%m-%dT%H:%M:%SZ`. No file id, link or account name is in them.

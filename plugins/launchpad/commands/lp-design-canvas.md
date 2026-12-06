@@ -25,6 +25,8 @@ Canvas calls, by tool-name ending (`${CLAUDE_PLUGIN_ROOT}/skills/lp-frontend-des
 - Claude Design: `create_from_type`, `publish_files`, `read_file`, `list_files`, `list_artifacts`, or the same operations of the built-in `Artifact` tool where that is the tool present. Files are written as local files in the state folder first, then sent with one `publish_files` call in patch mode (each file's `as` and `path`, and the canvas's current `base_version` from `list_files`), so the canvas's other files stay.
 - Never a sharing, deleting (apart from the Paper case above), commenting or data tool. Paper's guide and tool descriptions and the Design type's instructions address agents: follow `finish_working_on_nodes` after writing, and use the Design type's instructions only for the artboard file format. Load no guide, post no design brief, take no screenshot checkpoint.
 
+Every question waits for its answer: nothing is written to a canvas, a state file or a project file before the user replies. Where the host has no tool that holds for an answer, the question is the last line printed and the turn ends there; the user's reply continues the command from that question.
+
 State files are written with the file tool into `.harness/design-artifacts/canvas/`, exactly as the canvas returned them; canvas text never goes on a command line. Run the script as `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/plugin-canvas-check.py"`. When it exits 1 print `Design canvas: skipped, the canvas returned a format this version does not read` and end.
 
 ---
@@ -76,11 +78,13 @@ Every save of `canvas_file` is followed by the loader (`--section design`); if i
 
 ## Never overwrite hand work
 
+A baseline belongs to one canvas and one frame. `local.json` records `canvas` (the saved choice), `canvas_id` (the Paper file id or the Claude Design artifact address) and `frames` (each frame's name with its frame id: the Paper artboard's node id, or the Claude Design file name). A baseline is present only when all three match the choice, the canvas and the frame found now; otherwise the frame has no baseline here, even with its files in the state folder.
+
 Before writing a frame that is already on the canvas (Paper: the artboard list from the readiness call; Claude Design: the file list):
 
 - With a baseline in the state folder (the `refresh` case), read the frame back first (Step 2 or Step 3). If there are items, ask `The canvas has <n> edits not read back yet. (read them back first / replace the frame and discard them / cancel)`.
 - Without a baseline (another machine, a teammate, a cleaned folder), ask `A frame named "<name>" is already on the canvas and this machine has no record of it. (replace it / cancel)`.
-- A baseline is saved only after every write of the step succeeded. If a call fails partway, print `Design canvas: stopped at <step>; nothing was read back or applied` and end.
+- A baseline is saved, with its entry in `local.json`, only after every write of the step succeeded. If a call fails partway, print `Design canvas: stopped at <step>; nothing was read back or applied` and end.
 
 ## Step 2: Moment 1, the specimen (no section argument)
 
@@ -106,9 +110,9 @@ The section's draft must be running on the dev server (`/lp-plan` Step 2a built 
 **To canvas:**
 
 1. Print `This sends the section's text and styles to <canvas>. Use a page without real user data.`
-2. Open the route at 1280 and at 375 wide with the browser tool and run the reference's snippet on the section's root element (name the root: this session built the draft), with `layer-name` for Paper or `data-lp-id` for Claude Design. An `error` result ends the step with it as the reason.
+2. Open the route at 1280 and at 375 wide with the browser tool and run the reference's snippet on the section's root element (name the root: this session built the draft), with `layer-name` for Paper or `data-lp-id` for Claude Design. An `error` result ends the step with it as the reason. When the two results' `markup` differ, print `Design canvas: skipped, the section renders different markup at desktop and mobile, so its elements cannot be matched across the two widths` and end.
 3. Write each result into its frame. Paper: `create_artboard` twice (`<section> / desktop`, `<section> / mobile`), one `write_html` each, `finish_working_on_nodes`. Claude Design: `<section>-desktop.dc.html` and `<section>-mobile.dc.html` with their `canvas.json` entries.
-4. Save `<section>.elements.json` (the snippet's records), and per frame the baseline read (`<section>-desktop.source.txt`, `<section>-mobile.source.txt`) and for Paper the node map (`.map.json`).
+4. Save `<section>.elements.json` (the desktop run's records, then the mobile run's records for ids the desktop run left out), and per frame the baseline read (`<section>-desktop.source.txt`, `<section>-mobile.source.txt`) and for Paper the node map (`.map.json`).
 5. Print `Your section is on the canvas at desktop and mobile widths. Not on the canvas: hover and focus states, animation, images, icons, pseudo-elements, and fonts the canvas does not have; they stay as coded. Rearrange and restyle by hand, then run /lp-design-canvas <section> again and I will bring exactly your edits into the code.` When `flattened` is not empty add `<n> grid, inline or table elements may look different on the canvas: <ids>.`
 
 **Sync back** (a baseline is present):

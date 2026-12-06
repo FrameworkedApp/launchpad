@@ -5263,8 +5263,10 @@ Found in the manual check of the design canvas.
 
 #### BL-419 - Make Codex runs of /lp-design-canvas wait for each answer before writing to the canvas
 
+**Status (2026-12-06)**: closed before release: `/lp-design-canvas` now states that every question waits for its answer, and on a host with no tool that holds for one the question ends the turn; `test_questions_wait_for_the_answer` pins the wording.
+
 - **Priority**: P3
-- **Status**: TODO
+- **Status**: DONE
 - **Area**: Plugin / design
 
 **Encountered**
