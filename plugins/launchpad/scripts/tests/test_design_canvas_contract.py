@@ -376,6 +376,50 @@ def test_both_widths_must_render_the_same_markup() -> None:
     assert "Design canvas: skipped, the section renders different markup" in text
 
 
+def test_refresh_asks_for_ignored_edits_and_stops_on_a_failed_read() -> None:
+    text = " ".join(_command().split())
+    assert "If there are items or `ignored` entries (`<n>` counts both), ask" in text
+    assert (
+        "Design canvas: stopped at refresh; the frame could not be read back, so it "
+        "was not replaced" in text
+    )
+
+
+def test_markup_hash_covers_class_parent_and_text() -> None:
+    reference = REFERENCE.read_text(encoding="utf-8")
+    block = re.search(r"```js\n(.*?)```", reference, re.S)
+    assert block is not None
+    line = next(x for x in block.group(1).splitlines() if "for (const el of all) for" in x)
+    for part in ("el.tagName", 'el.getAttribute("class")', "ids.get(el.parentElement)", "own(el)"):
+        assert part in line, part
+
+
+def test_a_missing_scale_entry_is_not_written() -> None:
+    text = " ".join(_command().split())
+    assert "`the Scale line has no entry <n>; change it by hand`" in text
+
+
+def test_sync_keeps_desktop_values_and_advances_only_when_all_items_are_reported() -> None:
+    command = " ".join(_command().split())
+    assert "`<section>-desktop.current.txt` (the desktop frame as read now" in command
+    assert (
+        "Design canvas: stopped at sync; the baselines were not advanced, so the edits "
+        "will be read back again" in command
+    )
+    agent = " ".join(AGENT.read_text(encoding="utf-8").split())
+    assert "<section>-desktop.current.txt" in agent
+    assert "When the element itself cannot be found there, report the item as unplaced." in agent
+    assert "Every accepted item appears once, by its number in `<section>.items.json`" in agent
+    assert "A property absent from the element's declarations there has its initial value" in agent
+    assert "listed as applied, already present, with no second edit" in agent
+    assert "Not reported: <item numbers>. The code may already hold some of the accepted edits" in command
+
+
+def test_review_dispatches_canvas_and_figma_separately() -> None:
+    step = _between(REVIEW.read_text(encoding="utf-8"), "## Step 4.5:", "**Copy review dispatch:**")
+    assert "as a dispatch of its own apart from any Figma dispatch above" in step
+
+
 def test_reviewer_reads_the_export_as_data() -> None:
     front = _frontmatter(REVIEWER)
     assert [line for line in front if line.startswith("tools:")] == ["tools: Read, Grep, Glob"]

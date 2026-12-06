@@ -22,7 +22,7 @@ A specimen layer binds its property to its token (`var(--color-lp-accent)`). A c
 
 ## Serializing snippet
 
-Run in the browser at one viewport width with the section's root selector and `layer-name` (Paper) or `data-lp-id` (Claude Design). Ids are the same at both widths when the page renders the same markup at both; `markup` is a hash of every element's tag in document order, and the command stops when the two widths' fingerprints differ. Text is escaped. The HTML copies no other attribute and no form value; the element records keep the class string so the sync agent can find each element. It returns `{error}` for an unknown id attribute, a root that is missing, invalid, hidden, `display: contents` or inside an SVG or a skipped element, or more than 80 visible elements (an SVG's inner shapes are not counted).
+Run in the browser at one viewport width with the section's root selector and `layer-name` (Paper) or `data-lp-id` (Claude Design). Ids are the same at both widths when the page renders the same markup at both; `markup` is a hash of every element's tag, class, parent id and own text in document order, and the command stops when the two widths' fingerprints differ. Text is escaped. The HTML copies no other attribute and no form value; the element records keep the class string so the sync agent can find each element. It returns `{error}` for an unknown id attribute, a root that is missing, invalid, hidden, `display: contents` or inside an SVG or a skipped element, or more than 80 visible elements (an SVG's inner shapes are not counted).
 
 <!-- prettier-ignore -->
 ```js
@@ -39,7 +39,8 @@ Run in the browser at one viewport width with the section's root selector and `l
   const all = [root, ...root.querySelectorAll("*")].filter((el) => !el.closest("script, style, noscript, template, iframe") && !el.parentElement?.closest("svg"));
   const ids = new Map(all.map((el, i) => [el, "e" + (i + 1)]));
   let markup = all.length;
-  for (const el of all) for (const c of el.tagName + " ") markup = (markup * 31 + c.charCodeAt(0)) | 0;
+  const own = (el) => [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join("").trim();
+  for (const el of all) for (const c of `${el.tagName} ${el.getAttribute("class") || ""} ${ids.get(el.parentElement) || ""} ${own(el)}|`) markup = (markup * 31 + c.charCodeAt(0)) | 0;
   if (!ids.has(root)) return { error: "the root is inside an svg or a skipped element" };
   const seen = new Map();
   const visible = (el) => {
@@ -78,7 +79,7 @@ Run in the browser at one viewport width with the section's root selector and `l
 
 ## Read-back
 
-An artboard file that contains `<![` or `<?`, holds a comment without its end, or does not end with a tag is not read: the standard HTML parser slows to minutes on such input. `plugin-canvas-check.py diff` takes the Paper frame's `get_jsx` text with `--map` (the `{node id: layer name}` pairs of the `write_html` result) and `--tokens` (two `get_tokens` lists), or the Claude Design artboard file. Items carry `kind` (`token`, `style`, `text`, `moved`, `added`, `removed`), `id`, and as the kind needs `property`, `was`, `now`, `field` (specimen), `token` with `binding` (`attached` or `detached`), `parent`, `after`, `tag` and `text`. Added elements get ids `added-1`, `added-2` and so on. An earlier value that would not pass the checks today prints as `(not shown: not accepted)`. Entries under `ignored` carry `id`, `reason` and sometimes `property`; a moved element's own width, height and flex changes are ignored as `follows the move`; past 200 entries one last entry, `more`, gives the count not listed.
+An artboard file that contains `<![` or `<?`, holds a comment without its end, or does not end with a tag is not read: the standard HTML parser slows to minutes on such input. `plugin-canvas-check.py diff` takes the Paper frame's `get_jsx` text with `--map` (the `{node id: layer name}` pairs of the `write_html` result) and `--tokens` (two `get_tokens` lists), or the Claude Design artboard file. Items carry `kind` (`token`, `style`, `text`, `moved`, `added`, `removed`), `id`, and as the kind needs `property`, `was`, `now`, `field` (specimen), `token` with `binding` (`attached` or `detached`), `parent`, `after`, `tag` and `text`. Added elements get ids `added-1`, `added-2` and so on. An earlier value that would not pass the checks today prints as `(not shown: not accepted)`. Entries under `ignored` carry `id`, `reason` and sometimes `property`; a moved element's own width, height and flex changes are ignored as `follows the move`; past 200 entries one last entry, `more`, gives the count not listed. A new element around existing elements is not an `added` item: the whole edit is ignored as `a new element around existing elements`. A spacing item's `field` names the Scale entry the swatch held in the baseline, which after an applied change is no longer the number in its id.
 
 The command saves the section items the user accepts in `<section>.items.json`, each with `frame` (`desktop` or `mobile`), for `lp-canvas-design-sync`. `token` items and every specimen item are applied by the command itself.
 

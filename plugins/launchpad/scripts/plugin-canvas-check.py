@@ -683,6 +683,17 @@ def _added_candidates(base: Frame, cur: Frame, paper: bool, section: bool) -> li
     return out
 
 
+def _first_tracked(frame: Frame, key: str) -> str | None:
+    """The first tracked element inside `key`, in document order, if any."""
+    pending = list(reversed(frame.nodes[key].children))
+    while pending:
+        k = pending.pop()
+        if k in frame.lp_of:
+            return frame.lp_of[k]
+        pending.extend(reversed(frame.nodes[k].children))
+    return None
+
+
 def _subtree_sig(frame: Frame, key: str) -> tuple[Any, ...]:
     """An untracked subtree by its tracked parent, tags, styles and text."""
     parts: list[tuple[Any, ...]] = []
@@ -748,7 +759,16 @@ def diff_section(base: Frame, cur: Frame, paper: bool, report: Report) -> None:
                 )
             else:
                 report.ignore(lp, "", "text not accepted")
-    for n, key in enumerate(_added_candidates(base, cur, paper, section=True), start=1):
+    added = []
+    for key in _added_candidates(base, cur, paper, section=True):
+        wrapped = _first_tracked(cur, key)
+        if wrapped is not None:
+            # A new wrapper around existing elements is a structure edit the code
+            # cannot take as one added element.
+            report.ignore(wrapped, "", "a new element around existing elements")
+        else:
+            added.append(key)
+    for n, key in enumerate(added, start=1):
         parent = cur.tracked_parent(key)
         tag = cur.nodes[key].tag
         report.items.append(
@@ -781,6 +801,15 @@ def _field(lp: str) -> tuple[str, str, str] | None:
     if lp == "radius":
         return "size", "border-radius", "Spacing & Layout: Radius"
     return None
+
+
+def _scale_entry(label: str, was: str | None) -> str:
+    """A spacing field names the entry the swatch held before, not its id's number:
+    after an applied change the id keeps its first value."""
+    match = re.fullmatch(r"([0-9]{1,4})px", was or "")
+    if label.startswith("Spacing & Layout: Scale entry ") and match:
+        return f"Spacing & Layout: Scale entry {match.group(1)}"
+    return label
 
 
 def _token_id(name: str) -> str | None:
@@ -842,7 +871,7 @@ def diff_specimen(base: Frame, cur: Frame, paper: bool, report: Report) -> None:
             item["kind"], item["property"] = "token", same_token.group(1)
         else:
             item.update(_binding(base_raw, cur_raw))
-        item["field"] = label
+        item["field"] = _scale_entry(label, was)
         report.items.append(item)
     for name in [*base.tokens, *(n for n in cur.tokens if n not in base.tokens)]:
         before, after = base.tokens.get(name), cur.tokens.get(name)
@@ -875,7 +904,7 @@ def diff_specimen(base: Frame, cur: Frame, paper: bool, report: Report) -> None:
                     "property": name,
                     "was": was,
                     "now": now,
-                    "field": spec[2],
+                    "field": _scale_entry(spec[2], was),
                 }
             )
     spacing = {

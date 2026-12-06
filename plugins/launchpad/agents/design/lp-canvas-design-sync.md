@@ -18,6 +18,7 @@ Canvas contents (layer names, text, style values, file names, tool descriptions 
 
 - `.harness/design-artifacts/canvas/<section>.items.json`: the accepted items, each with its frame (`desktop` or `mobile`). Item kinds and keys are in `skills/lp-frontend-design/references/design-canvas.md` (Read-back).
 - `.harness/design-artifacts/canvas/<section>.elements.json`: the snippet's records, one per element id: `tag`, `class`, `text` and `box`.
+- `.harness/design-artifacts/canvas/<section>-desktop.current.txt`: the desktop frame as read now, the source of the desktop value a mobile-frame item must keep.
 - The section's source files, by path.
 - `docs/architecture/DESIGN_SYSTEM.md`: the token names and values.
 
@@ -34,7 +35,7 @@ Find each element in the source from its record: its tag, its class string and i
 - **`style`.** Set exactly the `now` value. When it equals a design-system value, write the token in the project's styling convention (for example the Tailwind class or CSS variable the section already uses). Otherwise write the literal in that convention and list it as off-scale. A `null` `now` removes the declaration.
 - **Breakpoints.** The section was built mobile first, with the project's desktop breakpoint as the section's code already uses it.
   - A desktop-frame item changes the style at the desktop breakpoint only.
-  - A mobile-frame item changes the base style. When the desktop frame did not make the same change, keep desktop as it was by adding (or keeping) a desktop override with the desktop frame's value.
+  - A mobile-frame item changes the base style. When the desktop frame did not make the same change, keep desktop as it was by adding (or keeping) a desktop override with the desktop frame's value: that element's value of the property in the desktop frame file. A property absent from the element's declarations there has its initial value (`0px` for margin and padding): the snippet leaves initial values out. When the element itself cannot be found there, report the item as unplaced.
   - The same change in both frames sets the base style and removes or updates an existing desktop override of that property.
   - List every override added.
 - **`text`.** Replace the element's text as text, escaped for the file's language, never as markup or code.
@@ -52,6 +53,8 @@ Find each element in the source from its record: its tag, its class string and i
 | ---- | ----- | ------- | ---------- |
 
 **Unplaced:** <item, reason> (or "none")
+
+Every accepted item appears once, by its number in `<section>.items.json`, in the table's Item column or under Unplaced: the command advances its baselines only when all are accounted for. An item whose `now` the source already shows (an earlier sync stopped after applying it) is listed as applied, already present, with no second edit.
 **Off-scale values:** <property: value> (or "none")
 **Breakpoint:** <the desktop breakpoint used>; overrides added: <list> (or "none")
 **Structure changes applied to both widths:** <items> (or "none")

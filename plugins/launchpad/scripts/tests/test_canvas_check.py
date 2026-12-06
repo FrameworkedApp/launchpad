@@ -360,6 +360,23 @@ def test_claude_design_additions_already_in_the_baseline_are_not_new(
     ]
 
 
+def test_a_second_spacing_edit_names_the_entry_the_swatch_held(tmp_path: Path) -> None:
+    # space-16 was changed to 20 and applied, so the baseline holds 20: the next
+    # edit targets Scale entry 20, not the 16 still in the id.
+    base = _cd_edit(
+        "cd-specimen.source.txt", tmp_path, 'data-lp-id="space-16" style="width: 16px;',
+        'data-lp-id="space-16" style="width: 20px;',
+    )
+    assert [i["field"] for i in base["items"]] == ["Spacing & Layout: Scale entry 16"]
+    applied = tmp_path / "a.html"
+    text = applied.read_text(encoding="utf-8")
+    after = _write(tmp_path, "b.html", text.replace("width: 20px;", "width: 28px;", 1))
+    result = _diff("claude-design", applied, after)
+    assert [(i["was"], i["now"], i["field"]) for i in result["items"]] == [
+        ("20px", "28px", "Spacing & Layout: Scale entry 20")
+    ]
+
+
 def test_claude_design_specimen_read_back() -> None:
     result = _diff(
         "claude-design",
@@ -890,6 +907,22 @@ def test_claude_design_specimen_structure_edits_are_ignored(tmp_path: Path) -> N
     )
     assert moved["items"] == []
     assert "moved on the canvas" in [e["reason"] for e in moved["ignored"]]
+
+
+def test_a_new_wrapper_around_existing_elements_is_not_applied(tmp_path: Path) -> None:
+    # Wrapping tracked elements in a new element would move them; as one added
+    # element it would lose them, so the whole edit is left on the canvas.
+    text = (_FIX / "cd-section.source.txt").read_text(encoding="utf-8")
+    start = text.index('      <h3 data-lp-id="e5"')
+    end = text.index("</p>", start) + len("</p>")
+    wrapped = text[:start] + '<div style="padding: 4px;">' + text[start:end] + "</div>" + text[end:]
+    result = _diff(
+        "claude-design", _FIX / "cd-section.source.txt", _write(tmp_path, "a.html", wrapped)
+    )
+    assert result["items"] == []
+    assert result["ignored"] == [
+        {"id": "e5", "reason": "a new element around existing elements"}
+    ]
 
 
 def test_a_removed_card_is_one_item(tmp_path: Path) -> None:
