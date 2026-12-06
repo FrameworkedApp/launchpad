@@ -775,24 +775,34 @@ def diff_section(base: Frame, cur: Frame, paper: bool, report: Report) -> None:
                 report.ignore(lp, "", "text not accepted")
     for _ in _added_candidates(base, cur, paper, section=True, inside=False):
         report.ignore("outside", "", "an element added outside the section")
+    for lp in cur.views:
+        if lp not in base.views:
+            report.ignore(lp, "", "an element with an id the frame did not have")
     added = []
     for key in _added_candidates(base, cur, paper, section=True):
         wrapped = _first_tracked(cur, key)
+        parent = cur.tracked_parent(key)
         if wrapped is not None:
             # A new wrapper around existing elements is a structure edit the code
             # cannot take as one added element.
             report.ignore(wrapped, "", "a new element around existing elements")
+        elif parent is not None and parent not in base.views:
+            # Its parent is itself unknown to the code (an id the frame did not have).
+            report.ignore(parent, "", "an element with an id the frame did not have")
         else:
             added.append(key)
     for n, key in enumerate(added, start=1):
         parent = cur.tracked_parent(key)
+        after = cur.after(parent, key)
+        while after is not None and after not in base.views:
+            after = cur.after(parent, cur.views[after].key)
         tag = cur.nodes[key].tag
         report.items.append(
             {
                 "kind": "added",
                 "id": f"added-{n}",
                 "parent": parent,
-                "after": cur.after(parent, key),
+                "after": after,
                 "tag": tag if re.fullmatch(r"[a-z][a-z0-9]{0,20}", tag) else "div",
                 "text": cur.subtree_text(key),
             }
@@ -843,8 +853,26 @@ def _token_id(name: str) -> str | None:
     return None
 
 
+def _samples(frame: Frame) -> list[tuple[Any, ...]]:
+    """Claude Design specimen samples (nodes without an id) in document order;
+    an added copy of a tracked element is reported on its own."""
+    return [
+        (node.tag, tuple(node.style), " ".join(" ".join(node.text).split()))
+        for key, node in frame.nodes.items()
+        if key not in frame.lp_of and key not in frame.bad and not node.duplicate
+    ]
+
+
 def diff_specimen(base: Frame, cur: Frame, paper: bool, report: Report) -> None:
     done: set[str] = set()
+    for parent, order in base.children.items():
+        kept = {
+            lp for lp in order if lp in cur.views and cur.views[lp].parent == parent
+        }
+        common_base = [lp for lp in order if lp in kept]
+        common_cur = [lp for lp in cur.children.get(parent, []) if lp in kept]
+        for lp in _out_of_order(common_base, common_cur):
+            report.ignore(lp, "", "moved on the canvas")
     for lp in [*base.views, *(lp for lp in cur.views if lp not in base.views)]:
         b, c, spec = base.views.get(lp), cur.views.get(lp), _field(lp)
         if b is None or c is None:
@@ -955,6 +983,8 @@ def diff_specimen(base: Frame, cur: Frame, paper: bool, report: Report) -> None:
                 node.text,
             ):
                 report.ignore("sample", "", "an edit to a sample")
+    elif _samples(base) != _samples(cur):
+        report.ignore("sample", "", "an edit to a sample")
     for _ in _added_candidates(base, cur, paper, section=False):
         report.ignore("added", "", "an added element")
 

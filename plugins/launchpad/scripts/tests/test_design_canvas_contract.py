@@ -385,6 +385,15 @@ def test_refresh_asks_for_ignored_edits_and_stops_on_a_failed_read() -> None:
     )
 
 
+def test_refresh_always_asks_before_replacing_a_frame() -> None:
+    text = " ".join(_command().split())
+    assert (
+        'If there are none, still ask `Replace the frame "<name>" with the code as it is '
+        "now? Edits you declined or that were not placed are discarded. (replace it / "
+        "cancel)`" in text
+    )
+
+
 def test_markup_hash_covers_class_parent_and_text() -> None:
     reference = REFERENCE.read_text(encoding="utf-8")
     block = re.search(r"```js\n(.*?)```", reference, re.S)
@@ -401,20 +410,18 @@ def test_a_missing_scale_entry_is_not_written() -> None:
 
 def test_sync_keeps_desktop_values_and_advances_only_when_all_items_are_reported() -> None:
     command = " ".join(_command().split())
-    assert "`<section>-desktop.source.txt` (the desktop frame's baseline, before these edits" in command
-    assert "desktop.current.txt" not in command
+    assert "desktop.current.txt" not in command and "desktop.source.txt` (" not in command
     assert (
         "Design canvas: stopped at sync; the baselines were not advanced, so the edits "
         "will be read back again" in command
     )
     agent = " ".join(AGENT.read_text(encoding="utf-8").split())
-    assert "<section>-desktop.source.txt" in agent
-    assert "desktop.current.txt" not in agent
-    assert "A desktop edit the user declined is not in it." in agent
-    assert "when the desktop frame's own item for that property was accepted" in agent
-    assert "When the element itself cannot be found there, report the item as unplaced." in agent
+    assert "desktop.current.txt" not in agent and "desktop.source.txt" not in agent
+    assert "the value the section's code applies to that element at the desktop breakpoint now" in agent
+    assert "Never take it from a canvas frame" in agent
+    assert "When the desktop frame's own item for that property was accepted" in agent
+    assert "When the code's desktop value cannot be determined, report the item as unplaced." in agent
     assert "Every accepted item appears once, by its number in `<section>.items.json`" in agent
-    assert "A property absent from the element's declarations there has its initial value" in agent
     assert "listed as applied, already present, with no second edit" in agent
     assert "Not reported: <item numbers>. The code may already hold some of the accepted edits" in command
 
@@ -437,6 +444,8 @@ def test_reference_lists_the_unapplied_edits_a_refresh_must_see() -> None:
         "its element type changed on the canvas",
         "an element added outside the section",
         "no layer for this token on the specimen",
+        "an element with an id the frame did not have",
+        "an edit to a sample",
     ):
         assert f"`{reason}`" in reference, reason
         assert f'"{reason}"' in script, reason

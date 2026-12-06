@@ -401,8 +401,9 @@ def test_claude_design_specimen_read_back() -> None:
             "field": "Spacing & Layout: Radius",
         },
     ]
-    # The sample without an id and the re-serialized link give nothing.
-    assert result["ignored"] == []
+    # The edited sample (no id) is listed, never applied, so a refresh asks before
+    # replacing it; the re-serialized link gives nothing.
+    assert result["ignored"] == [{"id": "sample", "reason": "an edit to a sample"}]
 
 
 def test_claude_design_section_sync_back() -> None:
@@ -963,6 +964,40 @@ def test_an_existing_wrapper_around_the_section_is_not_new(tmp_path: Path) -> No
     assert result == {
         "items": [{"kind": "text", "id": "e5", "was": "Avery Stone", "now": "Avery Lane"}],
         "ignored": [],
+    }
+
+
+def test_a_fresh_id_and_a_specimen_reorder_are_listed(tmp_path: Path) -> None:
+    # Neither is applied; both are listed so a refresh asks before replacing them.
+    fresh = _cd_section(
+        tmp_path,
+        '  <a data-lp-id="e10"',
+        '  <p data-lp-id="e99" style="color: #222A33;">New line</p>\n  <a data-lp-id="e10"',
+    )
+    assert fresh == {
+        "items": [],
+        "ignored": [{"id": "e99", "reason": "an element with an id the frame did not have"}],
+    }
+    space_8 = '    <div data-lp-id="space-8" style="width: 8px; height: 20px; background-color: #3D5A80;"></div>\n'
+    space_16 = '    <div data-lp-id="space-16" style="width: 16px; height: 20px; background-color: #3D5A80;"></div>\n'
+    swapped = _cd_specimen(tmp_path, space_8 + space_16, space_16 + space_8)
+    assert swapped["items"] == []
+    assert [(e["id"], e["reason"]) for e in swapped["ignored"]] == [
+        ("space-16", "moved on the canvas")
+    ]
+
+
+def test_a_child_of_a_fresh_id_is_not_an_added_item(tmp_path: Path) -> None:
+    # The code has no element for the fresh id, so nothing inside it can be placed.
+    result = _cd_section(
+        tmp_path,
+        '  <a data-lp-id="e10"',
+        '  <p data-lp-id="e99" style="color: #222A33;"><span>x</span> hi</p>\n'
+        '  <a data-lp-id="e10"',
+    )
+    assert result == {
+        "items": [],
+        "ignored": [{"id": "e99", "reason": "an element with an id the frame did not have"}],
     }
 
 
