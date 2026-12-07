@@ -323,12 +323,12 @@ Replace `COMMIT_SHA` with the commit `stable` must point to. The last command mu
   trap 'set +e; gh api -X PUT "repos/FrameworkedApp/launchpad/rulesets/$ID" -f enforcement=active; gh api -X PUT "repos/FrameworkedApp/launchpad/rulesets/$PID" -f enforcement=active' EXIT
   gh api -X PUT "repos/FrameworkedApp/launchpad/rulesets/$PID" -f enforcement=disabled
   gh api -X PUT "repos/FrameworkedApp/launchpad/rulesets/$ID" -f enforcement=disabled
-  git push --force origin COMMIT_SHA:refs/heads/stable
+  git push --force-with-lease=refs/heads/stable:OLD_SHA origin COMMIT_SHA:refs/heads/stable
 )
 gh api repos/FrameworkedApp/launchpad/rules/branches/stable --jq '[.[].type]|sort'
 ```
 
-Replace `COMMIT_SHA` as above. The last command must print `["deletion","non_fast_forward","update"]`.
+Replace `COMMIT_SHA` as above and `OLD_SHA` with the commit `stable` points to now (`git ls-remote origin refs/heads/stable`); the push is refused if `stable` moved since, such as by a release. The last command must print `["deletion","non_fast_forward","update"]`.
 
 ### GitHub host key change
 
