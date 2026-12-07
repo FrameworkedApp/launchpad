@@ -1062,3 +1062,31 @@ def test_k5_refused_stable_push_resumes(lane):
     assert lane.git("ls-remote", "origin", "refs/heads/stable").split()[0] == sha
     assert len(lane.creates()) == 1
     assert len([call for call in lane.calls("git-write") if call[1] == "tag"]) == tags
+
+
+def test_w_publish_environment():
+    import yaml
+
+    workflow = yaml.safe_load((SCRIPT.parents[3] / ".github/workflows/release.yml").read_text())
+    environments = {name: job["environment"] for name, job in workflow["jobs"].items() if "environment" in job}
+    assert environments == {"publish": "release"}
+    keyed = [(name, step.get("name")) for name, job in workflow["jobs"].items() for step in job["steps"]
+             if "STABLE_DEPLOY_KEY" in step.get("env", {})]
+    assert keyed == [("publish", "Complete the release")]
+    step = next(step for step in workflow["jobs"]["publish"]["steps"] if step.get("name") == "Complete the release")
+    assert step["env"]["STABLE_DEPLOY_KEY"] == "${{ secrets.STABLE_DEPLOY_KEY }}"
+
+
+def test_w_stable_key_scope():
+    import yaml
+
+    workflows = SCRIPT.parents[3] / ".github/workflows"
+    others = [path for path in sorted(workflows.iterdir())
+              if path.suffix in (".yml", ".yaml") and path.name != "release.yml"]
+    assert others
+    for path in others:
+        text = path.read_text()
+        assert "STABLE_DEPLOY_KEY" not in text, path.name
+        jobs = yaml.safe_load(text).get("jobs", {})
+        assert not [name for name, job in jobs.items() if "environment" in job], path.name
+    assert "refs/heads/stable" not in (workflows / "v2-release.yml").read_text()
