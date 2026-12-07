@@ -245,12 +245,12 @@ A stolen key can put any commit on top of `stable`, which the marketplace instal
 gh api repos/FrameworkedApp/launchpad/keys --jq '.[]|select(.title=="stable-release")|.id'
 gh api -X DELETE repos/FrameworkedApp/launchpad/keys/KEY_ID
 git fetch origin stable --tags
-L=$(gh release view --repo FrameworkedApp/launchpad --json tagName --jq .tagName)
+L=$(gh release list --repo FrameworkedApp/launchpad --exclude-drafts --exclude-pre-releases --limit 100 --json tagName --jq '.[].tagName' | sort -V | tail -1)
 git log --oneline "$L..origin/stable"
 git rev-parse origin/stable "$L^{commit}"
 ```
 
-Replace `KEY_ID` with the printed id. `L` is the tag of the latest published release, not the nearest tag: the key can create tags but not GitHub releases, so a tag it put on its own commit cannot pass as the baseline. A normal `stable` lists no commit, and the two SHAs match. Repair an unexpected commit by the emergency path below. The key can also push branches that no ruleset protects, so list them with `git ls-remote --heads origin` and delete any you did not create.
+Replace `KEY_ID` with the printed id. `L` is the tag of the highest published release, not the nearest tag: the key can create tags but not GitHub releases, so a tag it put on its own commit cannot pass as the baseline. A normal `stable` lists no commit, and the two SHAs match. While a `release` run is between creating the release and pushing `stable`, the SHAs differ with no commit listed; check again once no `release` run is in progress. Repair an unexpected commit by the emergency path below. The key can also push branches that no ruleset protects, so list them with `git ls-remote --heads origin` and delete any you did not create.
 
 The key can also create release tags: `protect-release-tags` blocks updating and deleting `v*` tags, not creating them. List the tags and compare them with the published releases:
 
