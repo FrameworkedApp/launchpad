@@ -175,7 +175,7 @@ Choose a retry path:
 
 Re-running failed jobs keeps the original run's commit, workflow and lane script. A new dispatch from `main` or the next push uses its own, so it can include a merged fix. An existing valid tag still selects the tagged commit for release content and checks. Re-running a run that started before the stable lock cannot move `stable`: its workflow pushes with the job token, which `stable-updates` refuses. Dispatch from `main` instead.
 
-Before its first write, the lane checks the deploy key with a dry-run push to `stable`. A missing key, a read-only or deleted key, or a changed GitHub host key is refused before any write, so nothing is written. A push refused after the tag and GitHub release exist leaves both in place; once the cause is repaired, a dispatch from `main` moves `stable` only.
+Before its first write, the lane checks the deploy key with a dry-run push to `stable`. A missing key, a read-only or deleted key, or a changed GitHub host key is refused before any write, so nothing is written. Rulesets are evaluated only on a real push, so a ruleset that refuses the key is found at the `stable` push itself. A push refused after the tag and GitHub release exist leaves both in place; once the cause is repaired, a dispatch from `main` moves `stable` only.
 
 Two states require maintainer intervention before retrying:
 
@@ -227,12 +227,13 @@ It prints `true`. The repository holds exactly one write deploy key, because the
 
 ```bash
 gh api repos/FrameworkedApp/launchpad/keys --jq '[.[]|{id,title,read_only,created_at}]'
+gh api repos/FrameworkedApp/launchpad/environments/release/deployment-branch-policies --jq '[.branch_policies[]|{name,type}]'
 gh api repos/FrameworkedApp/launchpad/environments/release/secrets --jq '[.secrets[].name]'
 gh api repos/FrameworkedApp/launchpad/actions/secrets --jq '[.secrets[].name]'
 gh api repos/FrameworkedApp/launchpad/rules/branches/stable --jq '[.[].type]|sort'
 ```
 
-Expect one key titled `stable-release` with `read_only` false, `["STABLE_DEPLOY_KEY"]` under the environment, no `STABLE_DEPLOY_KEY` among the repository secrets, and `["deletion","non_fast_forward","update"]` on `stable`.
+Expect one key titled `stable-release` with `read_only` false, `[{"name":"main","type":"branch"}]` as the environment's only branch policy, `["STABLE_DEPLOY_KEY"]` under the environment, no `STABLE_DEPLOY_KEY` among the repository secrets, and `["deletion","non_fast_forward","update"]` on `stable`.
 
 ### Suspected key exposure
 
@@ -245,37 +246,71 @@ git fetch origin stable --tags
 git log --oneline "$(git describe --tags --abbrev=0 origin/stable)..origin/stable"
 ```
 
-Replace `KEY_ID` with the printed id. The last command lists any commit on `stable` after its latest tag; a normal `stable` lists none. Repair an unexpected commit by the emergency path below. Until a new key is in place, releases are refused at the key check and nothing is written.
+Replace `KEY_ID` with the printed id. The last command lists any commit on `stable` after its latest tag; a normal `stable` lists none. Repair an unexpected commit by the emergency path below. The key can also push branches that no ruleset protects, so list them with `git ls-remote --heads origin` and delete any you did not create.
+
+The key can also create release tags: `protect-release-tags` blocks updating and deleting `v*` tags, not creating them. List the tags and compare them with the published releases:
+
+```bash
+git ls-remote --tags origin 'refs/tags/v*'
+gh release list --repo FrameworkedApp/launchpad
+```
+
+Delete a tag you did not create by lifting `protect-release-tags` for one push, the same way as the emergency path below. The subshell restores the ruleset when it exits, even if the push fails:
+
+```bash
+(
+  set -euo pipefail
+  ID=$(gh api repos/FrameworkedApp/launchpad/rulesets --jq '.[]|select(.name=="protect-release-tags")|.id')
+  test -n "$ID"
+  trap 'gh api -X PUT "repos/FrameworkedApp/launchpad/rulesets/$ID" -f enforcement=active' EXIT
+  gh api -X PUT "repos/FrameworkedApp/launchpad/rulesets/$ID" -f enforcement=disabled
+  git push origin :refs/tags/TAG
+)
+```
+
+Replace `TAG` with the tag to delete. Until a new key is in place, releases are refused at the key check and nothing is written.
 
 ### Key rotation
 
-Create the new key in a fresh temporary directory, add it, store it in the environment, then delete the old key and the directory. Never print or paste the private key.
+Create the new key in a temporary directory that the subshell removes when it exits, even after a failed step; add the key and store it in the environment. Then delete the old key. Never print or paste the private key.
 
 ```bash
-K=$(mktemp -d)
-ssh-keygen -q -t ed25519 -N '' -C launchpad-stable-release -f "$K/key"
-gh api -X POST repos/FrameworkedApp/launchpad/keys -f title=stable-release -f key="$(cat "$K/key.pub")" -F read_only=false
-gh secret set STABLE_DEPLOY_KEY --env release --repo FrameworkedApp/launchpad < "$K/key"
+(
+  set -euo pipefail
+  K=$(mktemp -d)
+  trap 'rm -rf "$K"' EXIT
+  ssh-keygen -q -t ed25519 -N '' -C launchpad-stable-release -f "$K/key"
+  gh api -X POST repos/FrameworkedApp/launchpad/keys -f title=stable-release -f key="$(cat "$K/key.pub")" -F read_only=false
+  gh secret set STABLE_DEPLOY_KEY --env release --repo FrameworkedApp/launchpad < "$K/key"
+)
+```
+
+If the subshell reports an error, do not delete the old key: delete the new `stable-release` key (the later `created_at`) if it was added, then start again. Otherwise list the keys and delete the old one:
+
+```bash
 gh api repos/FrameworkedApp/launchpad/keys --jq '[.[]|{id,title,created_at}]'
 gh api -X DELETE repos/FrameworkedApp/launchpad/keys/OLD_KEY_ID
-rm -rf "$K"
 ```
 
 Replace `OLD_KEY_ID` with the id of the older `stable-release` key (the earlier `created_at`); skip that line when the old key was already deleted. Then run the checks above: exactly one write key, and the secret only under the environment.
 
 ### Emergency path
 
-To move `stable` by hand, lift `stable-updates`, push, and restore it at once:
+To move `stable` by hand, lift `stable-updates` for one push. The subshell restores it when it exits, even if the push fails:
 
 ```bash
-ID=$(gh api repos/FrameworkedApp/launchpad/rulesets --jq '.[]|select(.name=="stable-updates")|.id')
-gh api -X PUT "repos/FrameworkedApp/launchpad/rulesets/$ID" -f enforcement=disabled
-git push origin COMMIT_SHA:refs/heads/stable
-gh api -X PUT "repos/FrameworkedApp/launchpad/rulesets/$ID" -f enforcement=active
+(
+  set -euo pipefail
+  ID=$(gh api repos/FrameworkedApp/launchpad/rulesets --jq '.[]|select(.name=="stable-updates")|.id')
+  test -n "$ID"
+  trap 'gh api -X PUT "repos/FrameworkedApp/launchpad/rulesets/$ID" -f enforcement=active' EXIT
+  gh api -X PUT "repos/FrameworkedApp/launchpad/rulesets/$ID" -f enforcement=disabled
+  git push origin COMMIT_SHA:refs/heads/stable
+)
 gh api repos/FrameworkedApp/launchpad/rules/branches/stable --jq '[.[].type]|sort'
 ```
 
-Replace `COMMIT_SHA` with the commit `stable` must point to. The last command must print `["deletion","non_fast_forward","update"]`. A push that is not a fast-forward, such as repairing a diverged `stable`, also needs `protect-stable` lifted and restored the same way (look up its id by the name `protect-stable`), as before the lock.
+Replace `COMMIT_SHA` with the commit `stable` must point to. The last command must print `["deletion","non_fast_forward","update"]`. A push that is not a fast-forward, such as repairing a diverged `stable`, also needs `protect-stable` lifted in the same subshell, with its own restore in the trap (look up its id by the name `protect-stable`), as before the lock.
 
 ### GitHub host key change
 
