@@ -269,7 +269,7 @@ Delete a tag you did not create by lifting `protect-release-tags` for one push, 
 gh api repos/FrameworkedApp/launchpad/rulesets --jq '.[]|select(.name=="protect-release-tags")|.enforcement'
 ```
 
-Replace `TAG` with the tag to delete. The last command must print `active`. Until a new key is in place, releases are refused at the key check and nothing is written.
+Replace `TAG` with the tag to delete. The last command must print `active`. If it prints anything else, run `gh api -X PUT repos/FrameworkedApp/launchpad/rulesets/ID -f enforcement=active` with the `protect-release-tags` id and repeat the check. Until a new key is in place, releases are refused at the key check and nothing is written.
 
 ### Key rotation
 
