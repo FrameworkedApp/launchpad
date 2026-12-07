@@ -232,10 +232,10 @@ gh api repos/FrameworkedApp/launchpad/environments/release/secrets --jq '[.secre
 gh api repos/FrameworkedApp/launchpad/actions/secrets --jq '[.secrets[].name]'
 gh api repos/FrameworkedApp/launchpad/rules/branches/stable --jq '[.[].type]|sort'
 gh api repos/FrameworkedApp/launchpad/rulesets --jq '.[]|select(.name=="stable-updates")|.id'
-gh api repos/FrameworkedApp/launchpad/rulesets/ID --jq '{enforcement,include:.conditions.ref_name.include,bypass_actors:[.bypass_actors[].actor_type]}'
+gh api repos/FrameworkedApp/launchpad/rulesets/ID --jq '{enforcement,include:.conditions.ref_name.include,bypass_actors:[.bypass_actors[]|{actor_type,bypass_mode}]}'
 ```
 
-Replace `ID` with the id the second-to-last command prints. Expect one key titled `stable-release` with `read_only` false, `[{"name":"main","type":"branch"}]` as the environment's only branch policy, `["STABLE_DEPLOY_KEY"]` under the environment, no `STABLE_DEPLOY_KEY` among the repository secrets, `["deletion","non_fast_forward","update"]` on `stable`, and for `stable-updates` enforcement `active`, include `["refs/heads/stable"]` and bypass actors exactly `["DeployKey"]`.
+Replace `ID` with the id the second-to-last command prints. Expect one key titled `stable-release` with `read_only` false, `[{"name":"main","type":"branch"}]` as the environment's only branch policy, `["STABLE_DEPLOY_KEY"]` under the environment, no `STABLE_DEPLOY_KEY` among the repository secrets, `["deletion","non_fast_forward","update"]` on `stable`, and for `stable-updates` enforcement `active`, include `["refs/heads/stable"]` and bypass actors exactly `[{"actor_type":"DeployKey","bypass_mode":"always"}]`.
 
 ### Suspected key exposure
 
