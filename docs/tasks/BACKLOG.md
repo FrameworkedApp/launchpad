@@ -3593,13 +3593,12 @@ This is not a simple find-and-replace. Three pre-existing naming surfaces collid
 
 ---
 
-**Full blast radius (37 reference sites across 9 namespaces)**:
+**Full blast radius (36 reference sites across 9 namespaces)**:
 
-**Command markdown files (6)**:
+**Command markdown files (5)**:
 
 - `plugins/launchpad/commands/lp-plan.md` -> rename file to `lp-design.md`; update `name:` frontmatter; update every internal `/lp-plan` self-reference; update the `description:` frontmatter to say "design" instead of "planning pipeline"; update the lifecycle status routing (Step 1 reads `designed` / `"design:skipped"` -> writes `planned`; under option 1(b) the write becomes `design-locked`).
 - `plugins/launchpad/commands/lp-build.md` -> update Step 0.55 + Step 1 references; the chain text "/lp-define -> /lp-plan -> /lp-build" needs the rename.
-- `plugins/launchpad/commands/lp-copy-review.md` -> reference update.
 - `plugins/launchpad/commands/lp-define.md` -> reference update.
 - `plugins/launchpad/commands/lp-harden-plan.md` -> rename file + content per decision (4); update plan-path-resolution language per (5).
 - `plugins/launchpad/commands/lp-regenerate-backlog.md` -> reference update.

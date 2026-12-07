@@ -40,8 +40,8 @@ review_design_agents:
   - lp-design-alignment-checker
   - lp-design-implementation-reviewer # only dispatched when Figma artifacts or a canvas export exist
 
-# Copy review agents — dispatched by /lp-copy-review
-# Downstream projects extend this list (e.g., BuiltForm adds copy-auditor).
+# Copy review agents: dispatched by /lp-plan Step 2c and /lp-review.
+# Empty by default; a project adds its own copy review agents here.
 review_copy_agents: []
 
 # Document truth agents: dispatched by /lp-review when this project produces
