@@ -295,25 +295,20 @@ LEAKAGE_SCAN_PATHS = (
     "SECURITY.md",
 )
 
-# Per-file leakage-scan allowlist (Option A — preserve "BuiltForm" public
-# umbrella brand). The "builtform" org/marketplace name was deliberately
-# minted at v1.0.0 ship as the public umbrella brand. The marketplace was
-# renamed to "frameworked" at v2.4.0 and the org to FrameworkedApp, but
-# the old name stays in shipped history and in the migration notes for
-# users who installed before v2.4.0; scrubbing it would
-# require rewriting already-shipped v1.x release notes (immutable history)
-# and the marketplace.json that downstream installers point at. The hard-
-# rule applies to private-origin LEAKAGE in NEW v2.0+ artifacts, NOT to
-# the public org identity.
+# Per-file leakage-scan allowlist. The project's earlier public org and
+# marketplace name was renamed at v2.4.0 (marketplace "frameworked", org
+# FrameworkedApp), but it stays in shipped history and in the migration notes
+# for users who installed before v2.4.0; scrubbing it would require rewriting
+# already-shipped v1.x release notes (immutable history). The hard rule
+# applies to private-origin LEAKAGE in NEW v2.0+ artifacts, NOT to that
+# public identity.
 #
 # Two carve-outs:
 #  1. Public-brand artifacts (marketplace.json, plugin.json homepage URL,
 #     immutable v1.x release notes + CHANGELOG entries, README + ROADMAP +
 #     HOW_IT_WORKS public-marketplace references, install-issue template).
-#  2. v1.x legacy code references that pre-date the no-BuiltForm-in-public
-#     hard rule. These are scrub candidates for a v2.1+ housekeeping pass;
-#     surfaced in the Phase 7.5 wrap-summary but not scrubbed here so the
-#     v2.0 ship surface stays focused on the v2.0 contract.
+#  2. v1.x legacy code references that pre-date the old-name hard rule and
+#     are still to be scrubbed.
 LEAKAGE_FILE_ALLOWLIST = (
     # Carve-out 1: public-brand artifacts
     ".claude-plugin/marketplace.json",
@@ -328,10 +323,6 @@ LEAKAGE_FILE_ALLOWLIST = (
     ".github/ISSUE_TEMPLATE/plugin_install_issue.yml",
     # Carve-out 2: v1.x legacy code references — v2.1+ scrub candidates
     "plugins/launchpad-tests/core/test_define.py",
-    "plugins/launchpad/scripts/plugin_default_generators/agents.yml.j2",
-    "plugins/launchpad/scripts/plugin_stack_adapters/ts_monorepo.py",
-    "plugins/launchpad/commands/lp-define.md",
-    "plugins/launchpad/commands/lp-copy.md",
     # Carve-out 3: docs that TEACH the porting-attribution pattern itself.
     # The literal string "Ported from: [source]" appears as a TEMPLATE
     # placeholder in skill-creation/porting how-to docs — it's the lint

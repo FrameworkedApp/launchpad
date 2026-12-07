@@ -1,7 +1,6 @@
 """TS monorepo adapter (Next.js + Hono + Prisma + Turborepo + pnpm).
 
-Matches the LaunchPad template's native shape. Also applies to BuiltForm
-and most "modern full-stack TS" projects.
+Matches the LaunchPad template's native shape.
 
 v2.1 refactor: implements `Adapter` Protocol from contracts.py with
 `upstream=None` and `composes_with={}` (this adapter cannot be combined with

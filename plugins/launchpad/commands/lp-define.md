@@ -317,7 +317,7 @@ Telemetry: disabled (.launchpad/config.yml: telemetry: off).
 ## Acceptance behavior
 
 - **Greenfield (empty repo)**: LaunchPad defaults; 4-doc scaffold + config.yml.
-- **Brownfield TS monorepo** (e.g. BuiltForm): detects actual stack; docs reflect reality.
+- **Brownfield TS monorepo**: detects actual stack; docs reflect reality.
 - **Brownfield Django**: detects Python; `pipeline.design = skipped`; APP_FLOW.md
   explicitly notes backend-only shape.
 - **Polyglot (TS + Python)**: `commands.test` is `["pnpm test", "pytest"]`;

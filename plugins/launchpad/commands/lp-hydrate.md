@@ -9,4 +9,4 @@ Read `docs/tasks/BACKLOG.md` and present its contents to the user.
 
 If BACKLOG.md does not exist, inform the user: "No backlog found. Run a workflow (/lp-build, /lp-commit, or /lp-triage) to generate it."
 
-This command is also triggered automatically at session start via the SessionStart hook. Use it manually to re-read the backlog mid-session.
+Run it at the start of a session or any time mid-session. The plugin installs no hooks; a project that wants this briefing at session start adds its own SessionStart hook that calls `scripts/agent_hydration/hydrate.sh`.
