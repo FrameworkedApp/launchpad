@@ -560,8 +560,9 @@ def publish(root: Path, key: str) -> int:
                 git(root, "push", "--dry-run", url, f"{sha}:refs/heads/stable", env=env)
             except Refusal as exc:
                 raise Refusal(
-                    f"The {STABLE_KEY_ENV} check failed; nothing was written. Confirm "
-                    "the key is this repository's write deploy key, the organization "
+                    f"The {STABLE_KEY_ENV} check failed; nothing was written. If GitHub "
+                    "was unreachable, rerun. Otherwise confirm the key is this "
+                    "repository's write deploy key, the organization "
                     "allows deploy keys, and GITHUB_HOST_KEY matches gh api meta "
                     "(Stable lock in docs/maintainers/RELEASE_PROCESS.md)."
                 ) from exc

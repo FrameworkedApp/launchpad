@@ -1056,6 +1056,7 @@ def test_k4_refused_key_check_writes_nothing(lane, tagged):
     output = lane.unchanged("publish", 1, FAIL_SSH_CHECK="1")
     assert_key_contained(lane, output)
     assert "The STABLE_DEPLOY_KEY check failed; nothing was written." in output
+    assert "If GitHub was unreachable, rerun." in output
     assert "write deploy key" in output and "GITHUB_HOST_KEY" in output
     assert [call[1] for call in lane.calls("ssh")] == ["check"]
     assert ("refs/tags/v2.5.0" in lane.refs()) == tagged
