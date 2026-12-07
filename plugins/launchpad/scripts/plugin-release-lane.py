@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import posixpath
@@ -12,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -42,6 +44,9 @@ SHA = re.compile(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})")
 NOTES_DIR = "docs/releases"
 NOTE_LINK = re.compile(r"\]\(([^)\s]*)")
 URL_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
+STABLE_KEY_ENV = "STABLE_DEPLOY_KEY"
+# GitHub's published SSH host key (gh api meta); the stable push trusts only it.
+GITHUB_HOST_KEY = "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
 
 
 class Refusal(Exception):
@@ -49,12 +54,17 @@ class Refusal(Exception):
 
 
 def execute(
-    argv: list[str], root: Path | None = None, timeout: int = 120
+    argv: list[str],
+    root: Path | None = None,
+    timeout: int = 120,
+    *,
+    env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     try:
         return subprocess.run(
             argv,
             cwd=root,
+            env=env,
             text=True,
             capture_output=True,
             timeout=timeout,
@@ -66,8 +76,10 @@ def execute(
         ) from exc
 
 
-def command(argv: list[str], root: Path | None = None) -> str:
-    result = execute(argv, root)
+def command(
+    argv: list[str], root: Path | None = None, *, env: dict[str, str] | None = None
+) -> str:
+    result = execute(argv, root, env=env)
     if result.returncode:
         # Do not echo subprocess diagnostics: authentication errors can contain
         # credentials, and public workflow logs must not expose them. The command
@@ -78,8 +90,50 @@ def command(argv: list[str], root: Path | None = None) -> str:
     return result.stdout.strip()
 
 
-def git(root: Path, *args: str) -> str:
-    return command(["git", *args], root)
+def git(root: Path, *args: str, env: dict[str, str] | None = None) -> str:
+    return command(["git", *args], root, env=env)
+
+
+@contextlib.contextmanager
+def stable_remote(key: str, repository: str) -> Iterator[tuple[str, dict[str, str]]]:
+    """Yield the SSH URL and environment that push stable with the deploy key.
+
+    The key and known hosts files exist only inside the block.
+    """
+    with tempfile.TemporaryDirectory(prefix="stable-key-") as directory:
+        key_file = Path(directory) / "key"
+        descriptor = os.open(key_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            os.fchmod(handle.fileno(), 0o600)
+            # OpenSSH needs the final newline that gh secret set strips.
+            handle.write(key.strip() + "\n")
+        hosts_file = Path(directory) / "known_hosts"
+        hosts_file.write_text(GITHUB_HOST_KEY + "\n", encoding="utf-8")
+        ssh = [
+            "ssh",
+            "-F",
+            "/dev/null",
+            "-i",
+            str(key_file),
+            "-o",
+            "IdentitiesOnly=yes",
+            "-o",
+            "IdentityAgent=none",
+            "-o",
+            f"UserKnownHostsFile={hosts_file}",
+            "-o",
+            "GlobalKnownHostsFile=/dev/null",
+            "-o",
+            "StrictHostKeyChecking=yes",
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "ConnectTimeout=20",
+        ]
+        yield (
+            f"ssh://git@github.com/{repository}.git",
+            {**os.environ, "GIT_SSH_COMMAND": shlex.join(ssh)},
+        )
 
 
 def version_from_json(text: str) -> str:
@@ -436,7 +490,7 @@ def require_live_tag(root: Path, tag: str, sha: str) -> None:
         )
 
 
-def publish(root: Path) -> int:
+def publish(root: Path, key: str) -> int:
     version = current_version(root)
     tag = f"v{version}"
     sha = release_sha(root, os.environ.get("RELEASE_SHA"))
@@ -462,13 +516,13 @@ def publish(root: Path) -> int:
             raise Refusal(
                 "stable has diverged. The maintainer must repair stable before retrying."
             )
+    repository = os.environ.get("GITHUB_REPOSITORY", "")
+    if (state.release == "absent" or move_stable) and not repository:
+        raise Refusal(
+            "GITHUB_REPOSITORY is not set. Run publish from the release workflow."
+        )
     body = None
     if state.release == "absent":
-        repository = os.environ.get("GITHUB_REPOSITORY")
-        if not repository:
-            raise Refusal(
-                "GITHUB_REPOSITORY is not set. Run publish from the release workflow."
-            )
         try:
             notes = (root / NOTES_DIR / f"{tag}.md").read_text(encoding="utf-8")
         except (OSError, UnicodeError) as exc:
@@ -490,7 +544,18 @@ def publish(root: Path) -> int:
         highest = higher_tag(version, live_tags)
         if tag not in live_tags and highest:
             raise Refusal(version_ceiling_message(version, highest))
-        # All state rows have been validated before the first write.
+    if move_stable:
+        if not key.strip():
+            raise Refusal(
+                f"{STABLE_KEY_ENV} is not set. Run publish from the release workflow "
+                "on main; the release environment supplies it."
+            )
+        # A dry run opens the write service and writes nothing, so a missing,
+        # read-only or refused key stops the release before the tag exists.
+        with stable_remote(key, repository) as (url, env):
+            git(root, "push", "--dry-run", url, f"{sha}:refs/heads/stable", env=env)
+    if state.tag is None:
+        # All state rows and the stable key have been validated before the first write.
         git(root, "tag", "-a", tag, "-m", f"LaunchPad {tag}", sha)
         git(root, "push", "origin", f"refs/tags/{tag}")
     if body is not None:
@@ -521,8 +586,9 @@ def publish(root: Path) -> int:
                         raise
                     time.sleep(10)
     if move_stable:
-        require_live_tag(root, tag, sha)
-        git(root, "push", "origin", f"{sha}:refs/heads/stable")
+        with stable_remote(key, repository) as (url, env):
+            require_live_tag(root, tag, sha)
+            git(root, "push", url, f"{sha}:refs/heads/stable", env=env)
     print(f"Release {tag} is published and stable contains {sha}.")
     return 0
 
@@ -584,13 +650,17 @@ def pr_guard(root: Path) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("checks", "plan", "publish", "pr-guard"))
+    # The deploy key leaves the environment before any child process starts and
+    # reaches only publish, so no other command or tool ever receives it.
+    key = os.environ.pop(STABLE_KEY_ENV, "")
     args = parser.parse_args()
     try:
         root = Path(command(["git", "rev-parse", "--show-toplevel"]))
+        if args.command == "publish":
+            return publish(root, key)
         return {
             "checks": checks,
             "plan": plan,
-            "publish": publish,
             "pr-guard": pr_guard,
         }[args.command](root)
     except Refusal as exc:

@@ -2,6 +2,7 @@
 
 import json
 import os
+import shlex
 import shutil
 from pathlib import Path
 import subprocess
@@ -20,6 +21,8 @@ LINTERS = [
     ["plugins/launchpad/scripts/plugin-v2-handshake-lint.py", "--check-freshness"],
     ["plugins/launchpad/scripts/plugin-freshness-check.py", "--gating"],
 ]
+STABLE_URL = "ssh://git@github.com/fixture/launchpad.git"
+GITHUB_HOST_KEY = "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
 
 
 class LaneRepo:
@@ -35,11 +38,25 @@ class LaneRepo:
         real_git = shutil.which("git")
         git_stub = self.bin / "git"
         git_stub.write_text(f"#!{sys.executable}\n" +
-            "import json, os, sys\n"
+            "import json, os, shlex, sys\n"
             "args = sys.argv[1:]\n"
-            "if args and (args[0] == 'push' or (args[0] == 'tag' and '--list' not in args)):\n"
-            "    with open(os.environ['LANE_CALLS'], 'a') as log:\n"
-            "        log.write(json.dumps(['git-write', *args]) + '\\n')\n"
+            "def log(entry):\n"
+            "    with open(os.environ['LANE_CALLS'], 'a') as handle:\n"
+            "        handle.write(json.dumps(entry) + '\\n')\n"
+            "if 'STABLE_DEPLOY_KEY' in os.environ:\n"
+            "    log(['key-seen', 'git', *args])\n"
+            "dry_run = args[:1] == ['push'] and '--dry-run' in args\n"
+            "if args and ((args[0] == 'push' and not dry_run) or (args[0] == 'tag' and '--list' not in args)):\n"
+            "    log(['git-write', *args])\n"
+            f"if args[:1] == ['push'] and {STABLE_URL!r} in args:\n"
+            "    words = shlex.split(os.environ['GIT_SSH_COMMAND'])\n"
+            "    key = words[words.index('-i') + 1]\n"
+            "    hosts = next(word.split('=', 1)[1] for word in words if word.startswith('UserKnownHostsFile='))\n"
+            "    log(['ssh', 'check' if dry_run else 'push', words, key, open(key).read(),\n"
+            "         os.stat(key).st_mode & 0o777, hosts, open(hosts).read()])\n"
+            "    if os.environ.get('FAIL_SSH_CHECK' if dry_run else 'FAIL_SSH_PUSH'):\n"
+            "        sys.exit(1)\n"
+            f"    args = [os.environ['LANE_ORIGIN'] if arg == {STABLE_URL!r} else arg for arg in args]\n"
             "if args[:2] == ['ls-remote', 'origin'] and 'LS_REMOTE_OUTPUT' in os.environ:\n"
             "    print(os.environ['LS_REMOTE_OUTPUT'])\n"
             "    sys.exit(0)\n"
@@ -67,7 +84,7 @@ class LaneRepo:
             "LANE_CALLS": str(self.calls_file),
             "LANE_STATE": str(self.state_file),
         }
-        for key in ("GITHUB_OUTPUT", "PR_LABELS", "LP_BASE_REF", "RELEASE_SHA", "GITHUB_SHA"):
+        for key in ("GITHUB_OUTPUT", "PR_LABELS", "LP_BASE_REF", "RELEASE_SHA", "GITHUB_SHA", "STABLE_DEPLOY_KEY"):
             self.env.pop(key, None)
         self.exec_git(root, "init", "--bare", "--initial-branch=main", str(self.origin))
         self.exec_git(root, "clone", str(self.origin), str(self.repo))
@@ -93,6 +110,8 @@ if args[:2] == ["release", "create"] and "--notes-file" in args:
     index = args.index("--notes-file") + 1
     logged[index] = Path(args[index]).read_text()
 with open(os.environ["LANE_CALLS"], "a") as log:
+    if "STABLE_DEPLOY_KEY" in os.environ:
+        log.write(json.dumps(["key-seen", "gh", *args]) + "\\n")
     log.write(json.dumps(["gh", *logged]) + "\\n")
 state = Path(os.environ["LANE_STATE"])
 def change_tag(phase):
@@ -187,8 +206,11 @@ else:
         return [call for call in self.calls("gh") if call[1:3] == ["release", "create"]]
 
     def run(self, command, code=0, **env):
+        # The key reaches the lane only, never the harness's own git calls; None removes a variable.
+        env = {**self.env, "STABLE_DEPLOY_KEY": "fixture-key", **env}
+        env = {key: value for key, value in env.items() if value is not None}
         result = subprocess.run([sys.executable, str(SCRIPT), command], cwd=self.repo,
-                                env={**self.env, **env}, text=True, capture_output=True,
+                                env=env, text=True, capture_output=True,
                                 check=False, timeout=30)
         assert result.returncode == code, result.stdout + result.stderr
         if code == 1:
@@ -615,7 +637,6 @@ def test_publish_existing_release_needs_no_notes(lane):
     lane.tag(annotated=True)
     lane.release()
     (lane.repo / "docs/releases/v2.5.0.md").unlink()
-    lane.env.pop("GITHUB_REPOSITORY")
     lane.run("publish")
     assert lane.git("ls-remote", "origin", "refs/heads/stable").split()[0] == lane.initial
     assert not lane.creates()
@@ -966,3 +987,78 @@ def test_runbook_install_command_passes_release_ref_without_redirection(tmp_path
         "--ref", "my-release-branch", "--json",
     ]
     assert "<release-ref>" not in runbook
+
+
+def assert_key_contained(lane, output):
+    assert "fixture-key" not in output
+    assert lane.calls("key-seen") == []
+
+
+def test_k1_stable_pushed_with_deploy_key(lane):
+    writes_before = len(lane.calls("git-write"))
+    output = lane.run("publish")
+    assert_key_contained(lane, output)
+    pushes = [call[1:] for call in lane.calls("git-write")[writes_before:] if call[1] == "push"]
+    assert pushes == [["push", "origin", "refs/tags/v2.5.0"],
+                      ["push", STABLE_URL, f"{lane.initial}:refs/heads/stable"]]
+    ssh = lane.calls("ssh")
+    assert [call[1] for call in ssh] == ["check", "push"]
+    for _, _, words, key, key_text, mode, hosts, hosts_text in ssh:
+        assert key_text == "fixture-key\n" and mode == 0o600
+        assert hosts_text == GITHUB_HOST_KEY + "\n"
+        assert not Path(key).exists() and not Path(hosts).exists()
+        assert words[:3] == ["ssh", "-F", "/dev/null"]
+        options = {words[i + 1] for i, word in enumerate(words) if word == "-o"}
+        assert {"IdentitiesOnly=yes", "IdentityAgent=none", "GlobalKnownHostsFile=/dev/null",
+                "StrictHostKeyChecking=yes", "BatchMode=yes", "ConnectTimeout=20"} <= options
+    assert Path(ssh[0][3]).parent != Path(ssh[1][3]).parent
+    assert lane.git("ls-remote", "origin", "refs/heads/stable").split()[0] == lane.initial
+
+
+@pytest.mark.parametrize("env,missing", [
+    ({"STABLE_DEPLOY_KEY": None}, "STABLE_DEPLOY_KEY"),
+    ({"STABLE_DEPLOY_KEY": ""}, "STABLE_DEPLOY_KEY"),
+    ({"GITHUB_REPOSITORY": None}, "GITHUB_REPOSITORY"),
+    ({"STABLE_DEPLOY_KEY": None, "GITHUB_REPOSITORY": None}, "GITHUB_REPOSITORY"),
+], ids=["key-unset", "key-empty", "repository-unset", "both-unset"])
+def test_k2_missing_stable_inputs_refuse_before_writes(lane, env, missing):
+    lane.stable(lane.initial)
+    sha = lane.advance()
+    lane.tag(sha, annotated=True)
+    lane.release()
+    output = lane.unchanged("publish", 1, **env)
+    assert f"{missing} is not set" in output
+    assert lane.calls("ssh") == []
+
+
+def test_k3_stable_current_needs_no_key(lane):
+    lane.tag(annotated=True)
+    lane.release()
+    lane.stable(lane.initial)
+    lane.unchanged("publish", STABLE_DEPLOY_KEY=None)
+    assert lane.calls("ssh") == []
+
+
+def test_k4_refused_key_check_writes_nothing(lane):
+    output = lane.unchanged("publish", 1, FAIL_SSH_CHECK="1")
+    assert_key_contained(lane, output)
+    assert f"git push --dry-run {STABLE_URL} {lane.initial}:refs/heads/stable failed" in output
+    assert [call[1] for call in lane.calls("ssh")] == ["check"]
+    assert "refs/tags/v2.5.0" not in lane.refs()
+    assert not lane.creates()
+
+
+def test_k5_refused_stable_push_resumes(lane):
+    lane.stable(lane.initial)
+    sha = lane.advance()
+    output = lane.run("publish", 1, FAIL_SSH_PUSH="1")
+    assert_key_contained(lane, output)
+    assert lane.git("ls-remote", "origin", "refs/tags/v2.5.0^{}").split()[0] == sha
+    assert len(lane.creates()) == 1
+    assert lane.git("ls-remote", "origin", "refs/heads/stable").split()[0] == lane.initial
+    tags = len([call for call in lane.calls("git-write") if call[1] == "tag"])
+    output = lane.run("publish")
+    assert_key_contained(lane, output)
+    assert lane.git("ls-remote", "origin", "refs/heads/stable").split()[0] == sha
+    assert len(lane.creates()) == 1
+    assert len([call for call in lane.calls("git-write") if call[1] == "tag"]) == tags
