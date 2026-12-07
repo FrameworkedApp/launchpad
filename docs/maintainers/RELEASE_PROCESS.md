@@ -12,10 +12,10 @@ The Frameworked marketplace installs LaunchPad from `stable` on both hosts. Ther
 
 The lane has five parts, each with a specific role in this repository:
 
-- **Release workflow** (`.github/workflows/release.yml`): runs on every push to `main`, with `workflow_dispatch` for retries. When `plugin.json` carries a new version, it runs the release checks on that commit, creates an annotated tag on that commit, publishes the GitHub release from the notes file and fast-forwards `stable`. It is idempotent, queues runs instead of cancelling them and opens a "Release vX.Y.Z failed" issue on failure.
+- **Release workflow** (`.github/workflows/release.yml`): runs on every push to `main`, with `workflow_dispatch` for retries. When `plugin.json` carries a new version, it runs the release checks on that commit, creates an annotated tag on that commit, publishes the GitHub release from the notes file and fast-forwards `stable` with the release deploy key. It is idempotent, queues runs instead of cancelling them and opens a "Release vX.Y.Z failed" issue on failure.
 - **Required PR check** (`.github/workflows/version-guard.yml`): runs the same release checks when a PR changes the version. A PR that changes shipped files without a version bump fails unless it has the `no-release` label.
 - **Main ruleset** (GitHub ruleset `main`): squash-only merges, linear history and required checks including `version-guard`. Whoever can merge to `main` can release.
-- **Protected stable branch** (`stable`, protected by the `protect-stable` ruleset): the workflow only fast-forwards it and never moves it back. The marketplace installs from this branch.
+- **Protected stable branch** (`stable`, protected by the `protect-stable` and `stable-updates` rulesets): the workflow only fast-forwards it and never moves it back. `stable-updates` refuses every update except a push made with the repository's write deploy key. The `release` environment holds that key as its `STABLE_DEPLOY_KEY` secret, and only jobs on `main` can read it. The marketplace installs from this branch.
 - **Notes file** (`docs/releases/vX.Y.Z.md`): hand-written and required before merge; its content becomes the GitHub release body. Inline relative links and images in it are pinned to the tag when the lane publishes; write any other link, including a `/`-rooted one, as a full URL (same-page `#anchor` links work as written).
 
 The shared logic lives in `plugins/launchpad/scripts/plugin-release-lane.py`, with subcommands `checks`, `plan`, `publish` and `pr-guard`.
@@ -169,15 +169,17 @@ A failed job opens or comments on `Release vX.Y.Z failed`. If the version is unr
 
 Choose a retry path:
 
-1. Re-run the failed jobs: `gh run rerun <run-id> --failed`.
-2. Dispatch from `main`: `gh workflow run release.yml --ref main`.
+1. Dispatch from `main`: `gh workflow run release.yml --ref main`.
+2. Re-run the failed jobs: `gh run rerun <run-id> --failed`.
 3. Merge the fix or another change to `main`; the next push retries the version.
 
-Re-running failed jobs keeps the original run's commit and lane script. A new dispatch from `main` or the next push uses its own commit and lane script, so it can include a merged fix. An existing valid tag still selects the tagged commit for release content and checks.
+Re-running failed jobs keeps the original run's commit, workflow and lane script. A new dispatch from `main` or the next push uses its own, so it can include a merged fix. An existing valid tag still selects the tagged commit for release content and checks. Re-running a run that started before the stable lock cannot move `stable`: its workflow pushes with the job token, which `stable-updates` refuses. Dispatch from `main` instead.
+
+Before its first write, the lane checks the deploy key with a dry-run push to `stable`. A missing key, a read-only or deleted key, or a changed GitHub host key is refused before any write, so nothing is written. Rulesets are evaluated only on a real push, so a ruleset that refuses the key is found at the `stable` push itself. A push refused after the tag and GitHub release exist leaves both in place; once the cause is repaired, a dispatch from `main` moves `stable` only.
 
 Two states require maintainer intervention before retrying:
 
-- `stable` has diverged from the release commit. Repair `stable`; the lane never forces it or moves it back.
+- `stable` has diverged from the release commit. Repair `stable` (see Stable lock); the lane never forces it or moves it back.
 - A draft release exists for the tag. Publish or delete that draft; the lane never edits or publishes a release it did not create.
 
 A tag off `main` or holding another manifest version is also refused and never moved by the lane. The maintainer must repair that tag state: abandon the version and release the next patch, or have an admin briefly lift the `protect-release-tags` ruleset, delete the tag, restore the ruleset, then recreate the tag by the manual recovery path. A release whose tag was deleted needs only the tag recreated at the release's commit by the manual recovery path; creating a tag needs no ruleset lift. A tagged version that can no longer pass its checks, such as one with stale freshness dates, is abandoned by releasing the next patch. A tag left unpublished after `main` moves to a higher version stays unpublished; publish it by hand from its notes with links pinned to the tag, or leave it.
@@ -186,7 +188,7 @@ Queue order is not guaranteed. If two bumps merge within minutes and the higher 
 
 ## Manual recovery path
 
-Manual tagging is recovery only. The unchanged `v2-release.yml` workflow has its own older checks, including requiring the tag's commit to equal the current `main` head, but it runs them only after the tag push. Check out the release commit and run `python plugins/launchpad/scripts/plugin-release-lane.py checks` first. Before tagging, set `VERSION` and `RELEASE_SHA`, fetch `main`, and run the checks below: the commit is the one checked out, is on `main`, and both manifests hold the version. The chain stops at the first failed check; nothing is tagged or pushed unless every check passes. If it stops at the first link with no message, `RELEASE_SHA` is not the full SHA of the checked-out commit.
+Manual tagging is recovery only. The older `v2-release.yml` workflow has its own checks, including requiring the tag's commit to equal the current `main` head, but it runs them only after the tag push. Check out the release commit and run `python plugins/launchpad/scripts/plugin-release-lane.py checks` first. Before tagging, set `VERSION` and `RELEASE_SHA`, fetch `main`, and run the checks below: the commit is the one checked out, is on `main`, and both manifests hold the version. The chain stops at the first failed check; nothing is tagged or pushed unless every check passes. If it stops at the first link with no message, `RELEASE_SHA` is not the full SHA of the checked-out commit.
 
 ```bash
 VERSION=X.Y.Z
@@ -200,15 +202,149 @@ git merge-base --is-ancestor "$RELEASE_SHA" origin/main && \
   git push origin "refs/tags/v$VERSION"
 ```
 
-The tag push runs `verify-v2-ship`, then promotes `stable` if those checks pass. For a transient failure, rerun the original tag-push run's failed jobs so promotion remains eligible. A manual dispatch of `v2-release.yml` verifies only and never promotes. The next `release` run, dispatched from `main` or triggered by its next push, publishes the GitHub release and finishes any remaining promotion. Use the [OPERATIONS §7 recovery procedure](../architecture/SCAFFOLD_OPERATIONS.md#7-rollback-procedure-layer-2-f-11--p1-4--layer-3-simplicity-p1-e--scope-p1-2--product-p2-1-compressed) for the older verification path.
+The tag push runs `verify-v2-ship`, which only verifies the tag; neither it nor a manual dispatch of `v2-release.yml` moves `stable`. After a manual tag, and only while `main` still holds that version, dispatch `gh workflow run release.yml --ref main`: that run publishes the GitHub release and moves `stable` with the deploy key. The dispatch releases the version on `main`, so a tag of an older version is published by hand as described under Failure and retry. Use the [OPERATIONS §7 recovery procedure](../architecture/SCAFFOLD_OPERATIONS.md#7-rollback-procedure-layer-2-f-11--p1-4--layer-3-simplicity-p1-e--scope-p1-2--product-p2-1-compressed) for the older verification path.
 
 ## Defense layers
 
-| Layer              | What it enforces                                                                 | Where                                 |
-| ------------------ | -------------------------------------------------------------------------------- | ------------------------------------- |
-| PR check           | Matching manifests, release checks for bumps, release intent for shipped changes | `.github/workflows/version-guard.yml` |
-| Release workflow   | Checks before writes; tag, GitHub release and forward-only `stable` in one run   | `.github/workflows/release.yml`       |
-| Maintainer runbook | Editorial notes, re-validation and manual Codex checks before merge              | `docs/maintainers/RELEASE_PROCESS.md` |
+| Layer              | What it enforces                                                                                    | Where                                           |
+| ------------------ | --------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| PR check           | Matching manifests, release checks for bumps, release intent for shipped changes                    | `.github/workflows/version-guard.yml`           |
+| Release workflow   | Checks before writes; tag, GitHub release and forward-only `stable` in one run                      | `.github/workflows/release.yml`                 |
+| Stable lock        | Only the deploy key in the `release` environment, readable only by jobs on `main`, updates `stable` | `stable-updates` ruleset, `release` environment |
+| Maintainer runbook | Editorial notes, re-validation and manual Codex checks before merge                                 | `docs/maintainers/RELEASE_PROCESS.md`           |
+
+## Stable lock
+
+The `stable-updates` ruleset refuses every update to `stable`, a repository admin's included, unless the push uses a write deploy key of this repository. The `release` environment holds the private key as its `STABLE_DEPLOY_KEY` secret and allows only jobs on `main`; the `publish` job of the `release` workflow is the only job that reads it. The `protect-stable` ruleset still refuses deletion and non-fast-forward pushes. The commands below use `gh` with admin access to `FrameworkedApp/launchpad`.
+
+The organization setting that allows deploy keys must stay on; with it off, every release is refused at the key check:
+
+```bash
+gh api orgs/FrameworkedApp --jq .deploy_keys_enabled_for_repositories
+```
+
+It prints `true`. The repository holds exactly one write deploy key, because the ruleset bypass covers every write deploy key of the repository. Check the keys, the secret's location and the rules on `stable`:
+
+```bash
+gh api repos/FrameworkedApp/launchpad/keys --jq '[.[]|{id,title,read_only,created_at}]'
+gh api repos/FrameworkedApp/launchpad/environments/release/deployment-branch-policies --jq '[.branch_policies[]|{name,type}]'
+gh api repos/FrameworkedApp/launchpad/environments/release/secrets --jq '[.secrets[].name]'
+gh api repos/FrameworkedApp/launchpad/actions/secrets --jq '[.secrets[].name]'
+gh api repos/FrameworkedApp/launchpad/rules/branches/stable --jq '[.[].type]|sort'
+gh api repos/FrameworkedApp/launchpad/rulesets --jq '.[]|select(.name=="stable-updates")|.id'
+gh api repos/FrameworkedApp/launchpad/rulesets/ID --jq '{enforcement,include:.conditions.ref_name.include,bypass_actors:[.bypass_actors[]|{actor_type,bypass_mode}]}'
+```
+
+Replace `ID` with the id the second-to-last command prints. Expect one key titled `stable-release` with `read_only` false, `[{"name":"main","type":"branch"}]` as the environment's only branch policy, `["STABLE_DEPLOY_KEY"]` under the environment, no `STABLE_DEPLOY_KEY` among the repository secrets, `["deletion","non_fast_forward","update"]` on `stable`, and for `stable-updates` enforcement `active`, include `["refs/heads/stable"]` and bypass actors exactly `[{"actor_type":"DeployKey","bypass_mode":"always"}]`.
+
+### Suspected key exposure
+
+A stolen key can put any commit on top of `stable`, which the marketplace installs from. On any suspicion, delete the key first, then inspect `stable` and rotate:
+
+```bash
+gh api repos/FrameworkedApp/launchpad/keys --jq '.[]|select(.title=="stable-release")|.id'
+gh api -X DELETE repos/FrameworkedApp/launchpad/keys/KEY_ID
+git fetch origin stable --tags
+L=$(gh release list --repo FrameworkedApp/launchpad --exclude-drafts --exclude-pre-releases --limit 100 --json tagName --jq '.[].tagName' | sort -V | tail -1)
+git log --oneline "$L..origin/stable"
+git rev-parse origin/stable "$L^{commit}"
+```
+
+Replace `KEY_ID` with the printed id. `L` is the tag of the highest published release, not the nearest tag: the key can create tags but not GitHub releases, so a tag it put on its own commit cannot pass as the baseline. A normal `stable` lists no commit, and the two SHAs match. While a `release` run is between creating the release and pushing `stable`, the SHAs differ with no commit listed; check again once no `release` run is in progress. Repair an unexpected commit by the emergency path below. The key can also push branches that no ruleset protects, so list them with `git ls-remote --heads origin` and delete any you did not create.
+
+The key can also create release tags: `protect-release-tags` blocks updating and deleting `v*` tags, not creating them. List the tags and compare them with the published releases:
+
+```bash
+git ls-remote --tags origin 'refs/tags/v*'
+gh release list --repo FrameworkedApp/launchpad
+```
+
+Delete a tag you did not create by lifting `protect-release-tags` for one push, the same way as the emergency path below. The subshell restores the ruleset when it exits, even if the push fails:
+
+```bash
+(
+  set -euo pipefail
+  ID=$(gh api repos/FrameworkedApp/launchpad/rulesets --jq '.[]|select(.name=="protect-release-tags")|.id')
+  test -n "$ID"
+  trap 'gh api -X PUT "repos/FrameworkedApp/launchpad/rulesets/$ID" -f enforcement=active' EXIT
+  gh api -X PUT "repos/FrameworkedApp/launchpad/rulesets/$ID" -f enforcement=disabled
+  git push origin :refs/tags/TAG
+)
+gh api repos/FrameworkedApp/launchpad/rulesets --jq '.[]|select(.name=="protect-release-tags")|.enforcement'
+```
+
+Replace `TAG` with the tag to delete. The last command must print `active`. If it prints anything else, run `gh api -X PUT repos/FrameworkedApp/launchpad/rulesets/ID -f enforcement=active` with the `protect-release-tags` id and repeat the check. Until a new key is in place, releases are refused at the key check and nothing is written.
+
+### Key rotation
+
+Create the new key in a temporary directory that the subshell removes when it exits, even after a failed step; add the key and store it in the environment. Then delete the old key. Never print or paste the private key.
+
+```bash
+(
+  set -euo pipefail
+  K=$(mktemp -d)
+  trap 'rm -rf "$K"' EXIT
+  ssh-keygen -q -t ed25519 -N '' -C launchpad-stable-release -f "$K/key"
+  gh api -X POST repos/FrameworkedApp/launchpad/keys -f title=stable-release -f key="$(cat "$K/key.pub")" -F read_only=false
+  gh secret set STABLE_DEPLOY_KEY --env release --repo FrameworkedApp/launchpad < "$K/key"
+)
+```
+
+If the subshell reports an error, do not delete the old key: delete the new `stable-release` key (the later `created_at`) if it was added, then start again. Otherwise list the keys and delete the old one:
+
+```bash
+gh api repos/FrameworkedApp/launchpad/keys --jq '[.[]|{id,title,created_at}]'
+gh api -X DELETE repos/FrameworkedApp/launchpad/keys/OLD_KEY_ID
+```
+
+Replace `OLD_KEY_ID` with the id of the older `stable-release` key (the earlier `created_at`); skip that line when the old key was already deleted. Then run the checks above: exactly one write key, and the secret only under the environment.
+
+### Emergency path
+
+To move `stable` by hand, lift `stable-updates` for one push. The subshell restores it when it exits, even if the push fails:
+
+```bash
+(
+  set -euo pipefail
+  ID=$(gh api repos/FrameworkedApp/launchpad/rulesets --jq '.[]|select(.name=="stable-updates")|.id')
+  test -n "$ID"
+  trap 'gh api -X PUT "repos/FrameworkedApp/launchpad/rulesets/$ID" -f enforcement=active' EXIT
+  gh api -X PUT "repos/FrameworkedApp/launchpad/rulesets/$ID" -f enforcement=disabled
+  git push origin COMMIT_SHA:refs/heads/stable
+)
+git ls-remote origin refs/heads/stable
+gh api repos/FrameworkedApp/launchpad/rules/branches/stable --jq '[.[].type]|sort'
+```
+
+Replace `COMMIT_SHA` with the commit `stable` must point to. `git ls-remote` must print `COMMIT_SHA`, since the rules check passes even when the push failed, and the last command must print `["deletion","non_fast_forward","update"]`. A push that is not a fast-forward, such as repairing a diverged `stable`, also needs `protect-stable` lifted, as before the lock. Lift both rulesets for one forced push; the subshell restores both when it exits, even if the push or one restore fails:
+
+```bash
+(
+  set -euo pipefail
+  ID=$(gh api repos/FrameworkedApp/launchpad/rulesets --jq '.[]|select(.name=="stable-updates")|.id')
+  PID=$(gh api repos/FrameworkedApp/launchpad/rulesets --jq '.[]|select(.name=="protect-stable")|.id')
+  test -n "$ID"
+  test -n "$PID"
+  trap 'set +e; gh api -X PUT "repos/FrameworkedApp/launchpad/rulesets/$ID" -f enforcement=active; gh api -X PUT "repos/FrameworkedApp/launchpad/rulesets/$PID" -f enforcement=active' EXIT
+  gh api -X PUT "repos/FrameworkedApp/launchpad/rulesets/$PID" -f enforcement=disabled
+  gh api -X PUT "repos/FrameworkedApp/launchpad/rulesets/$ID" -f enforcement=disabled
+  git push --force-with-lease=refs/heads/stable:OLD_SHA origin COMMIT_SHA:refs/heads/stable
+)
+git ls-remote origin refs/heads/stable
+gh api repos/FrameworkedApp/launchpad/rules/branches/stable --jq '[.[].type]|sort'
+```
+
+Replace `COMMIT_SHA` as above and `OLD_SHA` with the commit `stable` points to now (`git ls-remote origin refs/heads/stable`); the push is refused if `stable` moved since, such as by a release. `git ls-remote` must print `COMMIT_SHA`, and the last command must print `["deletion","non_fast_forward","update"]`.
+
+### GitHub host key change
+
+The lane trusts only GitHub's SSH host key pinned as `GITHUB_HOST_KEY` in `plugins/launchpad/scripts/plugin-release-lane.py`. If GitHub rotates that key, the key check refuses before any write. Compare the pinned value with GitHub's published key:
+
+```bash
+gh api meta --jq '.ssh_keys[]|select(startswith("ssh-ed25519"))'
+```
+
+Open a PR that updates `GITHUB_HOST_KEY` to `github.com` followed by that value, with the `no-release` label. Its merge retries the pending release.
 
 ## Historical workflow and scaffold boundary
 

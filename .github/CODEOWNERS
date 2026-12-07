@@ -2,7 +2,7 @@
 #
 # Each line maps a path pattern to one or more owners. When a PR touches a
 # matching path, GitHub automatically requests review from the listed owners.
-# Branch protection on `main` requires at least one owner approval before merge.
+# The main ruleset requires a pull request but no approving review, so these requests are advisory.
 #
 # Reference: https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
 

@@ -72,6 +72,8 @@ jobs:
     if: github.ref == 'refs/heads/main' && needs.verify.outputs.done != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Only jobs on main may use this environment; it holds the stable deploy key.
+    environment: release
     permissions:
       contents: write
     steps:
@@ -97,6 +99,7 @@ jobs:
         env:
           RELEASE_SHA: ${{ needs.verify.outputs.sha }}
           GH_TOKEN: ${{ github.token }}
+          STABLE_DEPLOY_KEY: ${{ secrets.STABLE_DEPLOY_KEY }}
         run: python3 "$RUNNER_TEMP/plugin-release-lane.py" publish
 
   report:
