@@ -36,33 +36,56 @@ TOOL=$(jq -r '.tool // "claude"' "$CONFIG_FILE")
 # Validate AI tool CLI
 command -v "$TOOL" >/dev/null 2>&1 || error "$TOOL CLI not found. Install it or change tool in config.json"
 
+# Permission mode for the agent CLI. "auto" (the default) runs the CLI in its
+# own classifier-based auto mode: it lowers risk but is not a sandbox. "bypass"
+# skips every permission check and is an explicit opt-in:
+# "permissionMode": "bypass" in scripts/compound/config.json.
+# Checked here, at source time, so a bad value stops the calling script before
+# any loop starts. Only the exact strings auto and bypass are accepted.
+PERMISSION_MODE_FILTER='if has("permissionMode") then .permissionMode else "auto" end'
+PERMISSION_MODE=$(jq -r "$PERMISSION_MODE_FILTER | tostring" "$CONFIG_FILE")
+jq -e "$PERMISSION_MODE_FILTER | . == \"auto\" or . == \"bypass\"" "$CONFIG_FILE" >/dev/null 2>&1 \
+  || error "Invalid permissionMode \"$PERMISSION_MODE\" in $CONFIG_FILE. Valid values: auto, bypass"
+if [ "$TOOL" = "gemini" ] && [ "$PERMISSION_MODE" = "auto" ]; then
+  error "Gemini CLI has no unattended mode between edit-only and full bypass. Set \"permissionMode\": \"bypass\" in $CONFIG_FILE, or set tool to claude or codex."
+fi
+log "Agent CLI: $TOOL, permission mode: $PERMISSION_MODE"
+
 # Load enhancement defaults from config
 AMBITION_MODE=$(jq -r '.ambitionMode // false' "$CONFIG_FILE")
 EVALUATOR_ENABLED=$(jq -r '.evaluator.enabled // false' "$CONFIG_FILE")
 SPRINT_CONTRACT=$(jq -r '.evaluator.sprintContract // false' "$CONFIG_FILE")
 
-# ai_run: pipes a prompt into the configured AI tool (non-interactive, full permissions)
+# ai_run: pipes a prompt into the configured AI tool, non-interactively, in the
+# permission mode set by permissionMode (auto by default, bypass on opt-in).
 # Usage: echo "prompt" | ai_run 2>&1 | tee logfile
 ai_run() {
-  case "$TOOL" in
-    codex)
-      codex exec --dangerously-bypass-approvals-and-sandbox "$(cat -)"
+  case "$TOOL:$PERMISSION_MODE" in
+    claude:auto)
+      claude --permission-mode auto --print
       ;;
-    gemini)
-      gemini --approval-mode=yolo
-      ;;
-    claude)
+    claude:bypass)
       claude --dangerously-skip-permissions --print
       ;;
+    codex:auto)
+      codex exec --approve-for-me "$(cat -)"
+      ;;
+    codex:bypass)
+      codex exec --dangerously-bypass-approvals-and-sandbox "$(cat -)"
+      ;;
+    gemini:bypass)
+      gemini --approval-mode=yolo
+      ;;
     *)
-      error "Unknown tool: $TOOL. Valid values: claude, codex, gemini"
+      error "Unsupported tool and permission mode: $TOOL, $PERMISSION_MODE. Valid tools: claude, codex, gemini. Valid modes: auto, bypass (gemini needs bypass)."
       ;;
   esac
 }
 
-# Export ai_run and TOOL so child scripts can use them
+# Export ai_run, TOOL and PERMISSION_MODE so child scripts can use them
 export -f ai_run
 export TOOL
+export PERMISSION_MODE
 
 # Resolve paths
 REPORTS_DIR="$PROJECT_ROOT/$REPORTS_DIR"

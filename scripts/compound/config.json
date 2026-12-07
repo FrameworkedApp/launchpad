@@ -5,6 +5,7 @@
   "branchPrefix": "compound/",
   "analyzeCommand": "",
   "tool": "claude",
+  "permissionMode": "auto",
   "evaluator": {
     "enabled": false,
     "maxCycles": 3,
