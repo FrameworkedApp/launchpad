@@ -202,7 +202,7 @@ git merge-base --is-ancestor "$RELEASE_SHA" origin/main && \
   git push origin "refs/tags/v$VERSION"
 ```
 
-The tag push runs `verify-v2-ship`, which only verifies the tag; neither it nor a manual dispatch of `v2-release.yml` moves `stable`. After a manual tag, dispatch `gh workflow run release.yml --ref main`: that run publishes the GitHub release and moves `stable` with the deploy key. Use the [OPERATIONS §7 recovery procedure](../architecture/SCAFFOLD_OPERATIONS.md#7-rollback-procedure-layer-2-f-11--p1-4--layer-3-simplicity-p1-e--scope-p1-2--product-p2-1-compressed) for the older verification path.
+The tag push runs `verify-v2-ship`, which only verifies the tag; neither it nor a manual dispatch of `v2-release.yml` moves `stable`. After a manual tag, and only while `main` still holds that version, dispatch `gh workflow run release.yml --ref main`: that run publishes the GitHub release and moves `stable` with the deploy key. The dispatch releases the version on `main`, so a tag of an older version is published by hand as described under Failure and retry. Use the [OPERATIONS §7 recovery procedure](../architecture/SCAFFOLD_OPERATIONS.md#7-rollback-procedure-layer-2-f-11--p1-4--layer-3-simplicity-p1-e--scope-p1-2--product-p2-1-compressed) for the older verification path.
 
 ## Defense layers
 
