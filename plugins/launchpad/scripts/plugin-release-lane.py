@@ -103,10 +103,10 @@ def stable_remote(key: str, repository: str) -> Iterator[tuple[str, dict[str, st
     with tempfile.TemporaryDirectory(prefix="stable-key-") as directory:
         key_file = Path(directory) / "key"
         descriptor = os.open(key_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            os.fchmod(handle.fileno(), 0o600)
-            # OpenSSH needs the final newline that gh secret set strips.
-            handle.write(key.strip() + "\n")
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
+            # OpenSSH needs LF line endings and the final newline that
+            # gh secret set strips.
+            handle.write("\n".join(key.strip().splitlines()) + "\n")
         hosts_file = Path(directory) / "known_hosts"
         hosts_file.write_text(GITHUB_HOST_KEY + "\n", encoding="utf-8")
         ssh = [
@@ -550,10 +550,21 @@ def publish(root: Path, key: str) -> int:
                 f"{STABLE_KEY_ENV} is not set. Run publish from the release workflow "
                 "on main; the release environment supplies it."
             )
-        # A dry run opens the write service and writes nothing, so a missing,
-        # read-only or refused key stops the release before the tag exists.
+        # A dry run authenticates with the key and opens the write service but
+        # sends nothing, so an unusable, read-only or deleted key or a changed
+        # host key stops the release before the tag exists. Rulesets are
+        # evaluated only on a real update: a ruleset refusal surfaces at the
+        # stable push, after the tag and release, and a dispatch resumes it.
         with stable_remote(key, repository) as (url, env):
-            git(root, "push", "--dry-run", url, f"{sha}:refs/heads/stable", env=env)
+            try:
+                git(root, "push", "--dry-run", url, f"{sha}:refs/heads/stable", env=env)
+            except Refusal as exc:
+                raise Refusal(
+                    f"The {STABLE_KEY_ENV} check failed; nothing was written. Confirm "
+                    "the key is this repository's write deploy key, the organization "
+                    "allows deploy keys, and GITHUB_HOST_KEY matches gh api meta "
+                    "(Stable lock in docs/maintainers/RELEASE_PROCESS.md)."
+                ) from exc
     if state.tag is None:
         # All state rows and the stable key have been validated before the first write.
         git(root, "tag", "-a", tag, "-m", f"LaunchPad {tag}", sha)
@@ -586,8 +597,8 @@ def publish(root: Path, key: str) -> int:
                         raise
                     time.sleep(10)
     if move_stable:
+        require_live_tag(root, tag, sha)
         with stable_remote(key, repository) as (url, env):
-            require_live_tag(root, tag, sha)
             git(root, "push", url, f"{sha}:refs/heads/stable", env=env)
     print(f"Release {tag} is published and stable contains {sha}.")
     return 0

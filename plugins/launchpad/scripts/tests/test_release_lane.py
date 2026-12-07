@@ -2,7 +2,6 @@
 
 import json
 import os
-import shlex
 import shutil
 from pathlib import Path
 import subprocess
@@ -21,6 +20,7 @@ LINTERS = [
     ["plugins/launchpad/scripts/plugin-v2-handshake-lint.py", "--check-freshness"],
     ["plugins/launchpad/scripts/plugin-freshness-check.py", "--gating"],
 ]
+# Repeated from the lane script on purpose: the tests pin these values.
 STABLE_URL = "ssh://git@github.com/fixture/launchpad.git"
 GITHUB_HOST_KEY = "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
 
@@ -52,7 +52,7 @@ class LaneRepo:
             "    words = shlex.split(os.environ['GIT_SSH_COMMAND'])\n"
             "    key = words[words.index('-i') + 1]\n"
             "    hosts = next(word.split('=', 1)[1] for word in words if word.startswith('UserKnownHostsFile='))\n"
-            "    log(['ssh', 'check' if dry_run else 'push', words, key, open(key).read(),\n"
+            "    log(['ssh', 'check' if dry_run else 'push', words, key, open(key, newline='').read(),\n"
             "         os.stat(key).st_mode & 0o777, hosts, open(hosts).read()])\n"
             "    if os.environ.get('FAIL_SSH_CHECK' if dry_run else 'FAIL_SSH_PUSH'):\n"
             "        sys.exit(1)\n"
@@ -96,6 +96,8 @@ class LaneRepo:
         stub = '''import json, os, sys
 from pathlib import Path
 with open(os.environ["LANE_CALLS"], "a") as log:
+    if "STABLE_DEPLOY_KEY" in os.environ:
+        log.write(json.dumps(["key-seen", "lint", *sys.argv[1:]]) + "\\n")
     log.write(json.dumps(["lint", str(Path(__file__).relative_to(Path.cwd())), *sys.argv[1:]]) + "\\n")
 sys.exit(1 if os.environ.get("FAIL_LINT") in sys.argv[1:] else 0)
 '''
@@ -1011,6 +1013,13 @@ def test_k1_stable_pushed_with_deploy_key(lane):
         options = {words[i + 1] for i, word in enumerate(words) if word == "-o"}
         assert {"IdentitiesOnly=yes", "IdentityAgent=none", "GlobalKnownHostsFile=/dev/null",
                 "StrictHostKeyChecking=yes", "BatchMode=yes", "ConnectTimeout=20"} <= options
+        if shutil.which("ssh"):
+            # ssh -G parses the options and prints the configuration without connecting.
+            parsed = subprocess.run([*words, "-G", "github.com"], capture_output=True, text=True,
+                                    check=False, timeout=15)
+            assert parsed.returncode == 0, parsed.stderr
+            assert "stricthostkeychecking true" in parsed.stdout
+            assert "batchmode yes" in parsed.stdout
     assert Path(ssh[0][3]).parent != Path(ssh[1][3]).parent
     assert lane.git("ls-remote", "origin", "refs/heads/stable").split()[0] == lane.initial
 
@@ -1018,9 +1027,10 @@ def test_k1_stable_pushed_with_deploy_key(lane):
 @pytest.mark.parametrize("env,missing", [
     ({"STABLE_DEPLOY_KEY": None}, "STABLE_DEPLOY_KEY"),
     ({"STABLE_DEPLOY_KEY": ""}, "STABLE_DEPLOY_KEY"),
+    ({"STABLE_DEPLOY_KEY": " \n\t"}, "STABLE_DEPLOY_KEY"),
     ({"GITHUB_REPOSITORY": None}, "GITHUB_REPOSITORY"),
     ({"STABLE_DEPLOY_KEY": None, "GITHUB_REPOSITORY": None}, "GITHUB_REPOSITORY"),
-], ids=["key-unset", "key-empty", "repository-unset", "both-unset"])
+], ids=["key-unset", "key-empty", "key-blank", "repository-unset", "both-unset"])
 def test_k2_missing_stable_inputs_refuse_before_writes(lane, env, missing):
     lane.stable(lane.initial)
     sha = lane.advance()
@@ -1039,12 +1049,16 @@ def test_k3_stable_current_needs_no_key(lane):
     assert lane.calls("ssh") == []
 
 
-def test_k4_refused_key_check_writes_nothing(lane):
+@pytest.mark.parametrize("tagged", [False, True], ids=["untagged", "tagged-unreleased"])
+def test_k4_refused_key_check_writes_nothing(lane, tagged):
+    if tagged:
+        lane.tag(annotated=True)
     output = lane.unchanged("publish", 1, FAIL_SSH_CHECK="1")
     assert_key_contained(lane, output)
-    assert f"git push --dry-run {STABLE_URL} {lane.initial}:refs/heads/stable failed" in output
+    assert "The STABLE_DEPLOY_KEY check failed; nothing was written." in output
+    assert "write deploy key" in output and "GITHUB_HOST_KEY" in output
     assert [call[1] for call in lane.calls("ssh")] == ["check"]
-    assert "refs/tags/v2.5.0" not in lane.refs()
+    assert ("refs/tags/v2.5.0" in lane.refs()) == tagged
     assert not lane.creates()
 
 
@@ -1087,6 +1101,23 @@ def test_w_stable_key_scope():
     for path in others:
         text = path.read_text()
         assert "STABLE_DEPLOY_KEY" not in text, path.name
+        assert "refs/heads/stable" not in text, path.name
         jobs = yaml.safe_load(text).get("jobs", {})
         assert not [name for name, job in jobs.items() if "environment" in job], path.name
-    assert "refs/heads/stable" not in (workflows / "v2-release.yml").read_text()
+    assert (workflows / "v2-release.yml") in others
+
+
+def test_k6_key_line_endings_normalized(lane):
+    output = lane.run("publish", STABLE_DEPLOY_KEY=" fixture-key\r\nsecond-line\r\n")
+    assert_key_contained(lane, output)
+    assert [call[4] for call in lane.calls("ssh")] == ["fixture-key\nsecond-line\n"] * 2
+
+
+@pytest.mark.parametrize("command", ["checks", "plan", "pr-guard"])
+def test_k7_other_commands_never_pass_the_key(lane, command):
+    lane.env["LP_BASE_REF"] = lane.initial
+    output = lane.run(command)
+    assert_key_contained(lane, output)
+    assert lane.calls("ssh") == []
+    if command == "checks":
+        assert len(lane.calls("lint")) == len(LINTERS)
