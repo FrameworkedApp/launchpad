@@ -32,10 +32,6 @@ LINTERS = (
     ("plugins/launchpad/scripts/plugin-freshness-check.py", "--gating"),
 )
 SHIPPED_PREFIX = "plugins/launchpad/"
-SHIPPED_EXCLUDE = (
-    "plugins/launchpad/scripts/tests/",
-    "plugins/launchpad/scripts/plugin_stack_adapters/tests/",
-)
 NO_RELEASE_LABEL = "no-release"
 SEMVER = re.compile(
     r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", re.ASCII
@@ -634,7 +630,6 @@ def pr_guard(root: Path) -> int:
         path
         for path in changed
         if path.startswith(SHIPPED_PREFIX)
-        and not path.startswith(SHIPPED_EXCLUDE)
         and not (existing_version and path in MANIFESTS)
     ]
     try:

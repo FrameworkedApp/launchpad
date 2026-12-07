@@ -12,7 +12,7 @@ Dispatch modes (read-only):
     * grep for `read_and_verify` (knowledge-anchor read sites)
     * `0.x-test` residual check (HANDSHAKE §10 invariant; user-tree carve-out)
     * `BROWNFIELD_MANIFESTS` single-source enforcement (HANDSHAKE §8)
-    * hyphen-prefixed test files in scripts/tests/ rejected
+    * hyphen-prefixed test files in plugins/launchpad-tests/core/ rejected
     * `pull_request_target` forbidden-pattern grep (BL-225 — v2.0 ships
       grep-based; v2.2 promotes to PyYAML AST)
     * private-origin leakage scan via `.launchpad/secret-patterns.txt`
@@ -31,7 +31,8 @@ Dispatch modes (read-only):
 
 Write-mutating mode:
   --regenerate-fixtures — 2-pass atomic regen consuming
-    `tests/fixtures/manifest.yml` (runtime <10s, --max-fixtures 200 cap).
+    `plugins/launchpad-tests/core/fixtures/manifest.yml` (runtime <10s,
+    --max-fixtures 200 cap).
 
 Per HANDSHAKE §1.5 strip-back: AST-based `pull_request_target` shape check
 (BL-225), exponential-backoff polling (BL-232), and KAT cross-platform parity
@@ -53,6 +54,10 @@ from pathlib import Path
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parent.parent.parent
 PLUGINS_SCRIPTS = SCRIPT_DIR
+# The test suites live beside the plugin, outside the shipped plugin folder.
+PLUGIN_TESTS = REPO_ROOT / "plugins" / "launchpad-tests"
+CORE_TESTS = PLUGIN_TESTS / "core"
+TEST_FIXTURES = CORE_TESTS / "fixtures"
 
 VERSION_RESIDUAL = "0.x-test"
 
@@ -119,7 +124,7 @@ ZX_ALLOWED_PATHS = (
     "plugins/launchpad/scripts/lp_pick_stack/__init__.py",
     "plugins/launchpad/scripts/lp_scaffold_stack/__init__.py",
     "plugins/launchpad/scripts/plugin-scaffold-receipt-loader.py",
-    "plugins/launchpad/scripts/tests/",  # tests legitimately verify the constant
+    "plugins/launchpad-tests/",  # tests legitimately verify the constant
 )
 
 # Trees `_walk_grep` skips. Two distinct reasons, and the difference matters:
@@ -193,7 +198,6 @@ V2_SCOPE_ROOT = "plugins/launchpad/scripts/"
 V2_SCOPE_EXCLUDE_PREFIXES = (
     "plugins/launchpad/scripts/_vendor/",
     "plugins/launchpad/scripts/plugin_stack_adapters/_vendor/",
-    "plugins/launchpad/scripts/tests/",
 )
 V2_SCOPE_EXCLUDE_SUFFIXES = (".j2",)
 
@@ -323,7 +327,7 @@ LEAKAGE_FILE_ALLOWLIST = (
     "docs/releases/v1.1.0.md",
     ".github/ISSUE_TEMPLATE/plugin_install_issue.yml",
     # Carve-out 2: v1.x legacy code references — v2.1+ scrub candidates
-    "plugins/launchpad/scripts/tests/test_define.py",
+    "plugins/launchpad-tests/core/test_define.py",
     "plugins/launchpad/scripts/plugin_default_generators/agents.yml.j2",
     "plugins/launchpad/scripts/plugin_stack_adapters/ts_monorepo.py",
     "plugins/launchpad/commands/lp-define.md",
@@ -454,7 +458,7 @@ def _emit(failures: list[str], rule: str, hits: list[str]) -> None:
 
 def _is_v2_module(path: str) -> bool:
     """A path is in the v2.0 contract scope iff it lives under
-    plugins/launchpad/scripts/, NOT under _vendor/ or tests/, and is NOT
+    plugins/launchpad/scripts/ (tests live outside it), NOT under _vendor/, and is NOT
     a Jinja template (.j2 — emitted code, not runtime code)."""
     if not path.startswith(V2_SCOPE_ROOT):
         return False
@@ -579,10 +583,10 @@ def check_brownfield_manifests_single_source(failures: list[str]) -> None:
 
 
 def check_hyphen_test_files(failures: list[str]) -> None:
-    """Test files under scripts/tests/ MUST match `test_*.py`. Hyphen-prefixed
-    files are silently skipped by pytest discovery."""
+    """Test files under plugins/launchpad-tests/core/ MUST match `test_*.py`.
+    Hyphen-prefixed files are silently skipped by pytest discovery."""
     bad = []
-    tests_dir = PLUGINS_SCRIPTS / "tests"
+    tests_dir = CORE_TESTS
     if tests_dir.exists():
         for f in tests_dir.iterdir():
             if f.suffix != ".py":
@@ -792,8 +796,8 @@ DATED_PLAN_FILE_RE = re.compile(r"plans/[0-9]{4}-[0-9]{2}-[0-9]{2}-")
 # rule itself, or allowlist the tree for an unrelated check.
 PLAN_CITATION_ALLOWLIST = (
     "plugins/launchpad/scripts/plugin-v2-handshake-lint.py",
-    "plugins/launchpad/scripts/tests/test_v2_handshake_lint_local_only_trees.py",
-    "plugins/launchpad/scripts/tests/test_phase8_5_decommission.py",
+    "plugins/launchpad-tests/core/test_v2_handshake_lint_local_only_trees.py",
+    "plugins/launchpad-tests/core/test_phase8_5_decommission.py",
 )
 
 
@@ -1604,7 +1608,7 @@ def check_scaffold_receipt_schema(failures: list[str]) -> None:
     """L1 (Phase 3): validate any `scaffold-receipt.json` files in fixtures
     match HANDSHAKE §5 schema (required fields + sha256 self-hash + 4-key
     tier1_governance_summary)."""
-    fixtures = PLUGINS_SCRIPTS / "tests" / "fixtures"
+    fixtures = TEST_FIXTURES
     if not fixtures.exists():
         return
     import json
@@ -1671,7 +1675,7 @@ def check_nonce_ledger_format(failures: list[str]) -> None:
     """L2 (Phase 3): if any `.scaffold-nonces.log` exists in fixtures, assert
     it carries the format header line as the first record + 33-byte fixed-
     record discipline (per HANDSHAKE §4 rule 10)."""
-    fixtures = PLUGINS_SCRIPTS / "tests" / "fixtures"
+    fixtures = TEST_FIXTURES
     if not fixtures.exists():
         return
     bad: list[str] = []
@@ -1702,7 +1706,7 @@ def check_nonce_ledger_format(failures: list[str]) -> None:
 def check_scaffold_rejection_schema(failures: list[str]) -> None:
     """L3 (Phase 3): validate any `scaffold-rejection-<ts>.jsonl` files in
     fixtures match the inline write-protocol schema."""
-    fixtures = PLUGINS_SCRIPTS / "tests" / "fixtures"
+    fixtures = TEST_FIXTURES
     if not fixtures.exists():
         return
     import json
@@ -1737,7 +1741,7 @@ def check_scaffold_failed_schema(failures: list[str]) -> None:
     """L4 (Phase 3): validate any `scaffold-failed-<ts>.json` files in
     fixtures match OPERATIONS §6 gate #11 schema + write-time destructive-
     path denylist."""
-    fixtures = PLUGINS_SCRIPTS / "tests" / "fixtures"
+    fixtures = TEST_FIXTURES
     if not fixtures.exists():
         return
     import json
@@ -1814,11 +1818,7 @@ def check_atomic_write_replace_allowlist(failures: list[str]) -> None:
             continue
         if "/_vendor/" in rel or "/__pycache__/" in rel:
             continue
-        if (
-            "/tests/" in rel
-            or rel.endswith("_test.py")
-            or rel.startswith("plugins/launchpad/scripts/tests/")
-        ):
+        if "/tests/" in rel or rel.endswith("_test.py"):
             # Tests are permitted to call atomic_write_replace as part
             # of fixture setup; the gate targets production code paths.
             continue
@@ -2040,13 +2040,13 @@ def run_check_version_coherence(phase: str) -> int:
 
 
 def run_regenerate_fixtures(max_fixtures: int) -> int:
-    """2-pass atomic regen consuming tests/fixtures/manifest.yml.
+    """2-pass atomic regen consuming the core suite's fixtures/manifest.yml.
 
     At Phase -1 there are no fixtures yet; fixture creation lives in the
     pick-stack/orchestration phases. This entry point is wired so the
     workflow can call it without erroring out.
     """
-    manifest = SCRIPT_DIR / "tests" / "fixtures" / "manifest.yml"
+    manifest = TEST_FIXTURES / "manifest.yml"
     if not manifest.exists():
         print("regenerate-fixtures: no manifest.yml yet (Phase -1 — no fixtures)")
         return 0

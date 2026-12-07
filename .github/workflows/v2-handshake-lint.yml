@@ -64,7 +64,7 @@ jobs:
 
       - name: Bandit security audit (medium+ severity)
         # 4 of 6: bandit at MEDIUM+ matches local lefthook gate.
-        run: bandit -r plugins/launchpad/scripts/ -x '_vendor,tests' -ll
+        run: bandit -r plugins/launchpad/scripts/ -x '_vendor' -ll
 
       - name: Semgrep path-pattern guard (wcmatch suppression)
         # Runs before semgrep so a PR that adds a multi-star rule `paths:`
@@ -74,9 +74,9 @@ jobs:
         # osv-scanner.toml. Skips itself once that suppression is removed.
         # Each pattern probe has its own hard deadline; the step timeout is a
         # backstop so a stalled probe cannot hold the job.
-        working-directory: plugins/launchpad/scripts
+        working-directory: plugins/launchpad-tests
         timeout-minutes: 5
-        run: python -m pytest -q tests/test_osv_wcmatch_exposure.py
+        run: python -m pytest -q core/test_osv_wcmatch_exposure.py
 
       - name: Semgrep general patterns (R1-T1-X exit-code branching)
         # 5 of 6: 8 universal Python static-analysis patterns. Distinguish
@@ -115,9 +115,9 @@ jobs:
         run: python plugins/launchpad/scripts/plugin-v2-handshake-lint.py --check-schema-codeowners-gate
 
       - name: Run full v2 test suite
-        # Run the FULL pytest suite under plugins/launchpad/scripts/. The
-        # configured testpaths in pytest.ini cover both `tests/` and
-        # `plugin_stack_adapters/tests/` — invoking pytest with no
+        # Run the FULL pytest suite under plugins/launchpad-tests/. The
+        # configured testpaths in pytest.ini cover both `core/` and
+        # `adapters/`; invoking pytest with no
         # positional path picks up both (PR #41 cycle 6 #2 closure: the
         # previous `tests/` argument silently excluded the StackId widening
         # acceptance test). The previous narrow subset also masked the
@@ -125,7 +125,7 @@ jobs:
         # explicit override paths (cycle 4 #5 closure). If the full suite
         # cost grows beyond 60s, partition with pytest-xdist instead of
         # returning to a subset.
-        working-directory: plugins/launchpad/scripts
+        working-directory: plugins/launchpad-tests
         run: python -m pytest -q
 
       - name: Default catalog paths smoke check

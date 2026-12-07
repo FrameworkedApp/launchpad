@@ -23,7 +23,7 @@
 /plugins/launchpad/scripts/        @foadshafighi
 
 # Test suite
-/plugins/launchpad/scripts/tests/  @foadshafighi
+/plugins/launchpad-tests/          @foadshafighi
 
 # Marketplace + plugin manifests
 /.claude-plugin/                   @foadshafighi
