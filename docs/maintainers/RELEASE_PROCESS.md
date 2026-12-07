@@ -310,10 +310,11 @@ To move `stable` by hand, lift `stable-updates` for one push. The subshell resto
   gh api -X PUT "repos/FrameworkedApp/launchpad/rulesets/$ID" -f enforcement=disabled
   git push origin COMMIT_SHA:refs/heads/stable
 )
+git ls-remote origin refs/heads/stable
 gh api repos/FrameworkedApp/launchpad/rules/branches/stable --jq '[.[].type]|sort'
 ```
 
-Replace `COMMIT_SHA` with the commit `stable` must point to. The last command must print `["deletion","non_fast_forward","update"]`. A push that is not a fast-forward, such as repairing a diverged `stable`, also needs `protect-stable` lifted, as before the lock. Lift both rulesets for one forced push; the subshell restores both when it exits, even if the push or one restore fails:
+Replace `COMMIT_SHA` with the commit `stable` must point to. `git ls-remote` must print `COMMIT_SHA`, since the rules check passes even when the push failed, and the last command must print `["deletion","non_fast_forward","update"]`. A push that is not a fast-forward, such as repairing a diverged `stable`, also needs `protect-stable` lifted, as before the lock. Lift both rulesets for one forced push; the subshell restores both when it exits, even if the push or one restore fails:
 
 ```bash
 (
@@ -327,10 +328,11 @@ Replace `COMMIT_SHA` with the commit `stable` must point to. The last command mu
   gh api -X PUT "repos/FrameworkedApp/launchpad/rulesets/$ID" -f enforcement=disabled
   git push --force-with-lease=refs/heads/stable:OLD_SHA origin COMMIT_SHA:refs/heads/stable
 )
+git ls-remote origin refs/heads/stable
 gh api repos/FrameworkedApp/launchpad/rules/branches/stable --jq '[.[].type]|sort'
 ```
 
-Replace `COMMIT_SHA` as above and `OLD_SHA` with the commit `stable` points to now (`git ls-remote origin refs/heads/stable`); the push is refused if `stable` moved since, such as by a release. The last command must print `["deletion","non_fast_forward","update"]`.
+Replace `COMMIT_SHA` as above and `OLD_SHA` with the commit `stable` points to now (`git ls-remote origin refs/heads/stable`); the push is refused if `stable` moved since, such as by a release. `git ls-remote` must print `COMMIT_SHA`, and the last command must print `["deletion","non_fast_forward","update"]`.
 
 ### GitHub host key change
 
