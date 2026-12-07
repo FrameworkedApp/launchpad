@@ -311,7 +311,24 @@ To move `stable` by hand, lift `stable-updates` for one push. The subshell resto
 gh api repos/FrameworkedApp/launchpad/rules/branches/stable --jq '[.[].type]|sort'
 ```
 
-Replace `COMMIT_SHA` with the commit `stable` must point to. The last command must print `["deletion","non_fast_forward","update"]`. A push that is not a fast-forward, such as repairing a diverged `stable`, also needs `protect-stable` lifted in the same subshell, with its own restore in the trap (look up its id by the name `protect-stable`), as before the lock.
+Replace `COMMIT_SHA` with the commit `stable` must point to. The last command must print `["deletion","non_fast_forward","update"]`. A push that is not a fast-forward, such as repairing a diverged `stable`, also needs `protect-stable` lifted, as before the lock. Lift both rulesets for one forced push; the subshell restores both when it exits, even if the push or one restore fails:
+
+```bash
+(
+  set -euo pipefail
+  ID=$(gh api repos/FrameworkedApp/launchpad/rulesets --jq '.[]|select(.name=="stable-updates")|.id')
+  PID=$(gh api repos/FrameworkedApp/launchpad/rulesets --jq '.[]|select(.name=="protect-stable")|.id')
+  test -n "$ID"
+  test -n "$PID"
+  trap 'set +e; gh api -X PUT "repos/FrameworkedApp/launchpad/rulesets/$ID" -f enforcement=active; gh api -X PUT "repos/FrameworkedApp/launchpad/rulesets/$PID" -f enforcement=active' EXIT
+  gh api -X PUT "repos/FrameworkedApp/launchpad/rulesets/$PID" -f enforcement=disabled
+  gh api -X PUT "repos/FrameworkedApp/launchpad/rulesets/$ID" -f enforcement=disabled
+  git push --force origin COMMIT_SHA:refs/heads/stable
+)
+gh api repos/FrameworkedApp/launchpad/rules/branches/stable --jq '[.[].type]|sort'
+```
+
+Replace `COMMIT_SHA` as above. The last command must print `["deletion","non_fast_forward","update"]`.
 
 ### GitHub host key change
 
