@@ -178,15 +178,7 @@ Session guides user: "Give feedback / Run /lp-design-polish / Open in the design
 4. IF issues → back to 2b (iterate/fix → re-audit)
 5. **Re-audit cap:** 3 cycles maximum. After 3 re-audit passes, if findings remain, present to user: "N findings remain after 3 review cycles. Approve with known issues / Continue iterating / Revise approach?"
 6. WHEN clean → save approved screenshots to `.harness/design-artifacts/[section]-approved.png`
-7. Set registry status → `designed` → proceed to Step 2d
-
-### Step 2d: Design Walkthrough Recording (optional)
-
-- `/lp-feature-video` (optional — record design walkthrough)
-- Captures screenshots of approved design → MP4+GIF
-- Uploads via rclone (if configured) or imgup
-- Useful for sharing design decisions with team
-- Proceed to Step 3
+7. Set registry status → `designed` → proceed to Step 3
 
 ---
 

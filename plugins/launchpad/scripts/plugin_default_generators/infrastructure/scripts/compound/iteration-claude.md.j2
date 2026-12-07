@@ -167,7 +167,6 @@ conditionally to keep context focused:
 - **Frontend tasks** (UI, components, pages): load `react-best-practices`,
   `responsive-design`, `web-design-guidelines`, `frontend-design`
 - **Billing/payment tasks**: load `stripe-best-practices`
-- **Image/media tasks**: load `imgup`, `rclone`
 
 Only load skills that apply to the current task — do not load all skills
 for every iteration.

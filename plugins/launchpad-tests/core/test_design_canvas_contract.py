@@ -330,7 +330,7 @@ def test_plan_step_2b_and_2c() -> None:
     assert "interactive runs only" in bullet.lower()
     assert "`none`" in bullet
     assert "Open in the design canvas" in step_2b
-    step_2c = _between(text, "### Step 2c:", "### Step 2d:")
+    step_2c = _between(text, "### Step 2c:", "### Step 3:")
     assert ".harness/design-artifacts/[section]-canvas.json" in step_2c
 
 
