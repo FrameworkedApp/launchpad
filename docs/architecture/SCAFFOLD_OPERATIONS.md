@@ -122,7 +122,7 @@ The following files require the same approver set (joint review — they are cro
 - `plugins/launchpad/scripts/path_validator.py`
 - `plugins/launchpad/scripts/safe_run.py`
 - `plugins/launchpad/scripts/telemetry_writer.py`
-- `plugins/launchpad/scripts/forensic_writer.py` (Layer 5 architecture P2-A2 split — owns security-events/scaffold-rejection/recovery-partial/restamp-history JSONL writes with separate locks)
+- `plugins/launchpad/scripts/forensic_writer.py` (Layer 5 architecture P2-A2 split: owns security-events/scaffold-rejection/recovery-partial/restamp-history JSONL writes with separate locks). Not built: the module was deferred under BL-223 (§0), and the restamp-history writes happen inline in the `commit-msg` hook.
 - `plugins/launchpad/scripts/lp_pick_stack/__init__.py` (contains `VALID_COMBINATIONS` frozenset)
 - `docs/architecture/SCAFFOLD_HANDSHAKE.md`
 - `docs/architecture/SCAFFOLD_OPERATIONS.md` (this file)
@@ -146,6 +146,8 @@ docs/architecture/SCAFFOLD_HANDSHAKE.md                         @v2-handshake-ap
 docs/architecture/SCAFFOLD_OPERATIONS.md                        @v2-handshake-approvers
 ```
 
+`forensic_writer.py` in this list is not built (BL-223).
+
 The `BROWNFIELD_MANIFESTS` constant in `cwd_state.py` is a security-relevant data structure (a malicious PR adding `"trojan.lock"` would change v1 brownfield-detection silently); CODEOWNERS gating closes that vector.
 
 ### Phase -1 framing for downstream adopters (Layer 5 product-lens P2-PL5-1)
@@ -153,6 +155,8 @@ The `BROWNFIELD_MANIFESTS` constant in `cwd_state.py` is a security-relevant dat
 **Phase -1 is a LaunchPad-repo-only setup performed once by the LaunchPad maintainer before v2.0.0 ships.** Downstream users installing the v2.0.0 plugin into their own projects do NOT perform Phase -1; they go directly to `/lp-brainstorm`. This framing matters for adoption perception: the operator ceremony described below (PAT creation, runbook reading, tag protection rule setup) is upstream maintenance, not end-user friction. The v2.0 user-value pipeline (`/lp-brainstorm` → `/lp-pick-stack` → `/lp-scaffold-stack` → `/lp-define`) is what end users experience.
 
 ### Branch protection assertion
+
+**Status: not built.** None of the three gates below exists: no workflow reads branch or tag protection, `v2-nightly-checks.yml` was deferred under BL-230 (§0), and the specified test was never written. The `main` ruleset requires a pull request but no approving review and no code-owner review, so CODEOWNERS review requests are advisory and the `require_code_owner_reviews` assertion below would fail against it. The rest of this subsection is the original specification.
 
 CODEOWNERS without enforced branch protection is decoration. **Three** gates verify continuously, not just at tag time (Layer 2 deploy F-03 + F-07 + Layer 5 adversarial P2-A8 + deployment P2-D3 hardening):
 
@@ -196,21 +200,23 @@ GH_TOKEN="$BRANCH_PROTECTION_READ_TOKEN" gh api repos/:owner/:repo/branches/main
 
 2. **Phase 7.5 freshness pass** (pre-tag, gating): same `gh api` check, run again immediately before tag emission. Run **before** the version-bump commit lands (Layer 2 F-07 ordering: gates first → bump second → tag last); this prevents the failure mode where the bump commit lands in history with a misconfigured-protection environment.
 
-3. **Nightly consolidated workflow** (`.github/workflows/v2-nightly-checks.yml`, Layer 5 performance P2-L5-1 + architecture P2-A3 compromise — consolidates 3 prior nightly cron triggers into 1 workflow with separate jobs to amortize runner spin-up while preserving cohesion): runs daily via `schedule:` with `concurrency: { group: v2-nightly-checks, cancel-in-progress: true }` to coalesce overlapping retries. Three independent jobs:
+3. **Nightly consolidated workflow** (not built; `.github/workflows/v2-nightly-checks.yml`, Layer 5 performance P2-L5-1 + architecture P2-A3 compromise, consolidating 3 prior nightly cron triggers into 1 workflow with separate jobs to amortize runner spin-up while preserving cohesion): runs daily via `schedule:` with `concurrency: { group: v2-nightly-checks, cancel-in-progress: true }` to coalesce overlapping retries. Three independent jobs:
    - **`branch-protection`** job: same branch-protection check + content verification (rule pattern matches, `allow_deletions: false`, no force-push exceptions). Failure opens issue `security/branch-protection-misconfigured`.
    - **`tag-protection`** job: extends Layer 4 (deployment N2 + adversarial P2-RT4-G) — asserts tag-protection-rule existence + content via `gh api repos/:owner/:repo/tags/protection` (with fallback probe to `repos/:owner/:repo/rulesets`); asserts pattern matches broadened `v[0-9]+.[0-9]+.[0-9]+(-(yanked|recalled|rc[0-9]+|dryrun))?` regex (Layer 5 adversarial P1-A1) AND content rules per Layer 5 security P2-S3. Failure opens separate issue `security/tag-protection-misconfigured`.
    - **`branch-staleness`** job: replaces standalone `v2-branch-staleness-check.yml` — runs the `git log feat/v2-greenfield-pipeline..main --since=7.days.ago -- <handshake-touched paths>` query; opens issue `v2-merge-overdue` if non-empty.
 
 Each job has independent failure semantics; one failing does NOT mask another. None block PRs (avoids self-DoS during reconfiguration). Catches drift during the 22-34-week dev window. The single workflow saves ~330-480 runner-minutes vs. the prior 3-workflow design while preserving per-concern cohesion. **Tag-protection rule creation + content verification is a Phase -1 manual step** documented in `docs/runbooks/branch-protection-token.md` (single runbook covers both branch + tag protection).
 
-A unit test against a mock that returns 404 (token cannot read) MUST fail with a distinct message (`reason: "branch_protection_unreadable"`), not a generic boolean false. Test fixture lives in `plugins/launchpad-tests/core/test_branch_protection_assertion.py`.
+A unit test against a mock that returns 404 (token cannot read) MUST fail with a distinct message (`reason: "branch_protection_unreadable"`), not a generic boolean false. The specified test, `plugins/launchpad-tests/core/test_branch_protection_assertion.py`, is not built.
 
 ### Forked-PR CI safety
+
+**Status:** only layer 1 is built. The static-lint workflow (layer 2, `v2-handshake-lint-static.yml`) and the `check-fork-pr.sh` helper are not built (BL-230); until they exist, run `python plugins/launchpad/scripts/plugin-v2-handshake-lint.py` locally on a fork PR's branch before approving its workflow run.
 
 **Two-layer defense** (Layer 2 F-05 + Layer 3 security-lens P1-S1 + adversarial P1-RT-3 hardening — pure maintainer protocol is unenforceable at single-maintainer scale):
 
 1. **`v2-handshake-lint.yml`** is scoped to `pull_request` with **`permissions: { contents: read }`** (NOT `read-all` — Layer 3 security-lens P1-S1 minimum-privilege fix). Runs the full lint after maintainer-approves the workflow.
-2. **`v2-handshake-lint-static.yml`** is scoped to `pull_request_target` with **`permissions: { contents: read }`** (NOT `read-all`; minimum-privilege). Runs ONLY the static lint against the merge-base diff — it does NOT check out the PR branch, so a malicious fork cannot exploit elevated permissions. Catches obvious garbage in fork PRs (shell metacharacters in `scaffolders.yml`, hyphen-prefixed test files, etc.) **before** maintainer-approves the full workflow run, breaking the "approval is the gate the lint is supposed to inform" circular dependency.
+2. **`v2-handshake-lint-static.yml`** (not built) is scoped to `pull_request_target` with **`permissions: { contents: read }`** (NOT `read-all`; minimum-privilege). Runs ONLY the static lint against the merge-base diff; it does NOT check out the PR branch, so a malicious fork cannot exploit elevated permissions. Catches obvious garbage in fork PRs (shell metacharacters in `scaffolders.yml`, hyphen-prefixed test files, etc.) **before** maintainer-approves the full workflow run, breaking the "approval is the gate the lint is supposed to inform" circular dependency.
 
 **Layer 3 explicit prohibitions for the static-lint workflow** (security-lens P1-S1 — closes the canonical `pull_request_target` CVE class):
 
@@ -222,7 +228,7 @@ A unit test against a mock that returns 404 (token cannot read) MUST fail with a
 
 Behavior on forked PRs:
 
-- **First-time contributors**: GitHub's default "Require approval for first-time contributors" causes `v2-handshake-lint.yml` to wait for maintainer approval. The static lint workflow has already run by this point; if it failed, the maintainer sees the failure and can decline to approve. Maintainer protocol: **never approve a forked PR's workflow run without locally checking out the branch and running `python plugins/launchpad/scripts/plugin-v2-handshake-lint.py` first**. A pre-commit hook helper `plugins/launchpad/scripts/check-fork-pr.sh` reduces this to one command (output is a single line `fork PR #X handshake-lint: PASS|FAIL`).
+- **First-time contributors**: GitHub's default "Require approval for first-time contributors" causes `v2-handshake-lint.yml` to wait for maintainer approval. The static lint workflow has already run by this point; if it failed, the maintainer sees the failure and can decline to approve. Maintainer protocol: **never approve a forked PR's workflow run without locally checking out the branch and running `python plugins/launchpad/scripts/plugin-v2-handshake-lint.py` first**. A specified helper, `plugins/launchpad/scripts/check-fork-pr.sh` (not built), would reduce this to one command (output is a single line `fork PR #X handshake-lint: PASS|FAIL`).
 - **Returning external contributors**: full workflow runs automatically with read-only token. Cannot exfiltrate secrets or modify upstream files; lint output decides PR mergeability.
 
 **Pre-tag audit** (Layer 2 F-05): before tagging v2.0.0, run `gh api repos/:owner/:repo/pulls?state=closed&base=feat/v2-greenfield-pipeline` and assert no merged-from-fork PRs touched any CODEOWNERS-gated path without a recorded "fork-lint-PASS" comment from the maintainer. The audit is best-effort defense in depth at single-maintainer scale; not equivalent to a security-team gating process — but acknowledged honestly rather than pretending the protocol alone suffices.
@@ -231,11 +237,12 @@ Document this two-layer defense in `CONTRIBUTING.md`.
 
 ### CI lint workflow
 
-Single workflow file `.github/workflows/v2-handshake-lint.yml`, scoped to `pull_request` with `permissions: read-all`. Forked-PR CI runs WITHOUT write tokens to upstream, preventing exfiltration.
+Single workflow file `.github/workflows/v2-handshake-lint.yml`, scoped to `pull_request` with `permissions: { contents: read }`. Forked-PR CI runs WITHOUT write tokens to upstream, preventing exfiltration.
 
 ```yaml
 on: [pull_request]
-permissions: read-all
+permissions:
+  contents: read
 jobs:
   v2-handshake-lint:
     runs-on: ubuntu-latest
@@ -268,7 +275,7 @@ Discipline:
 - **PR template at v2.0 ship** includes "merge cadence verified" checkbox + lists every `git merge main` performed during development.
 - **Soft SLA**: if `main` ships any of these in v1.x, the v2.0 branch SHOULD merge **within the next v2 work session, max 1 week**: `plugin-config-loader.py`, `plugin-config-hash.py`, `plugin-prereq-check.sh`, `secret-patterns.txt`, `/lp-define`'s adapter loader, `plugin-stack-detector.py` (now sharing `BROWNFIELD_MANIFESTS` with HANDSHAKE §8). Misses get logged to the monthly merge audit.
 - **CI guard against accidental cross-branch leakage**: any `.github/workflows/v2-*.yml` file is rejected by main-branch CI until v2.0 ship; v2 workflows live only on the feat branch.
-- **Automated staleness check** (Layer 2 F-16, replaces the unenforceable "soft SLA"): `.github/workflows/v2-branch-staleness-check.yml` runs daily via `schedule:`. Executes:
+- **Automated staleness check** (Layer 2 F-16, specified to replace the unenforceable "soft SLA"; not built, BL-230, so the monthly merge audit above stayed manual): `.github/workflows/v2-branch-staleness-check.yml` would run daily via `schedule:`, executing:
 
 ```bash
 git log feat/v2-greenfield-pipeline..main --since=7.days.ago -- \
@@ -461,8 +468,8 @@ After `/lp-define` runs successfully on a fresh empty cwd (greenfield path), it 
   • .harness/ captures run logs, observations, todos for compound
     learning
     → past mistakes inform future review agents automatically
-  • docs/architecture/ — 8 living architecture docs, kept current
-    by /lp-define re-runs
+  • docs/architecture/: <architecture_docs_rendered> living architecture docs,
+    kept current by /lp-define re-runs
     → architecture stays in sync with code; no doc rot
 
 Telemetry: local-only (.harness/observations/v2-pipeline-*.jsonl).
@@ -700,10 +707,12 @@ Glob in `--refresh <path>`, `--refresh-paths` comma-sep variant, and `--prune-ba
 Before any write fires, the brownfield path surfaces:
 
 ```
-LaunchPad will create N files in your project, including 7 executable
-bash scripts that run on git commit. Files: [list].
+LaunchPad will create N files in your project, including E executable
+scripts (marked * in the list). Files: [list].
 Proceed? [Y/n]
 ```
+
+N and E are counted from the files the run will create, never fixed: E is the number of those files whose `INFRASTRUCTURE_FILES` row has an executable mode (`commands/lp-define.md` carries the same text).
 
 Default Y so the happy path is single-keystroke. CI / scripted contexts must pass `--accept-bootstrap` to satisfy the gate without a TTY. Refusal leaves the project unmodified and records an INFO log; re-running `/lp-define` retries the prompt.
 
