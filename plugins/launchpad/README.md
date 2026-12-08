@@ -18,7 +18,7 @@ In Claude Code, in the repository where you want the commands:
 /plugin install launchpad@frameworked
 ```
 
-Restart Claude Code. In an existing repository, run `/lp-define` first: it detects the stack and writes the docs and the `.launchpad/` configuration the other commands read. In an empty folder, start with `/lp-kickoff`, which brainstorms the idea and then picks and scaffolds a stack.
+Restart Claude Code. In an existing repository, run `/lp-define` first: it detects the stack and writes the docs and the `.launchpad/` configuration the other commands read. In an empty folder, start with `/lp-kickoff`: it brainstorms the idea with you and points you to `/lp-pick-stack`, which picks a stack, and `/lp-scaffold-stack`, which scaffolds it.
 
 ## Three examples
 
@@ -52,7 +52,7 @@ Nothing is sent to Frameworked. LaunchPad never merges a pull request.
 
 The loop reads `permissionMode` from `scripts/compound/config.json`:
 
-- `auto` (the default, also when the key is absent) runs the agent CLI in its own auto mode: `claude --permission-mode auto`, or `codex exec --approve-for-me`. Auto mode is the CLI's classifier-based mode. It lowers risk and is not a sandbox: the agent can still edit files, read the keys the loop exports and run git under your login, including pushing branches. Claude Code needs a version and model that support auto mode; see [permission modes](https://code.claude.com/docs/en/permission-modes).
+- `auto` (the default, also when the key is absent) runs the agent CLI in its own auto mode: `claude --permission-mode auto`, or `codex exec --approve-for-me`. Auto mode lowers risk and is not a guarantee. In Claude Code it is a classifier-based mode with no sandbox: the agent can still edit files, read the keys the loop exports and run git under your login, including pushing branches. In Codex, `--approve-for-me` runs in Codex's workspace-write sandbox and routes approval requests through automatic review. Claude Code needs a version and model that support auto mode; see [permission modes](https://code.claude.com/docs/en/permission-modes).
 - `bypass` skips every permission check. It is an opt-in: set `"permissionMode": "bypass"` in `scripts/compound/config.json`. Gemini CLI has no unattended mode between edit-only and full bypass, so with `"tool": "gemini"` the loop stops with a message until you set `bypass`.
 
 Under either mode, a hook that blocks destructive shell commands is worth installing; it matters most under bypass.
@@ -63,7 +63,7 @@ LaunchPad runs on your machine. Frameworked operates no service the plugin conta
 
 ## Limits
 
-- `/lp-define` recognizes a TypeScript repository when it uses Next.js or Astro, or is a monorepo with Next.js, Hono or Prisma. Any other repository gets the generic profile, with the commands in `.launchpad/config.yml` left empty for you to fill in.
+- `/lp-define` recognizes a TypeScript repository when it uses Next.js or Astro, or is a monorepo with Next.js, Hono or Prisma. Any other TypeScript or JavaScript repository gets the generic profile, with the commands in `.launchpad/config.yml` left empty for you to fill in.
 - `/lp-test-browser` route mapping and `/lp-define-product` assume the Next.js template stack today.
 - The compound loop is tested with Claude Code, not with Codex. It has no auto mode for Gemini.
 - Auto mode needs a Claude Code version and model that support it.

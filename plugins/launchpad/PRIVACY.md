@@ -2,7 +2,7 @@
 
 Effective date: 2026-12-07
 
-LaunchPad is a plugin for Claude Code published by Frameworked LLC. Contact: support@frameworked.app.
+LaunchPad is a plugin for Claude Code and Codex published by Frameworked LLC. Contact: support@frameworked.app.
 
 ## What Frameworked receives
 
