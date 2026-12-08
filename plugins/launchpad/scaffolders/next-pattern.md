@@ -2,7 +2,7 @@
 stack: next
 pillar: Frontend App
 type: orchestrate
-last_validated: 2026-11-10
+last_validated: 2026-12-08
 scaffolder_command: npx create-next-app@latest --no-agents-md --typescript --eslint --tailwind --app
 scaffolder_command_pinned_version: create-next-app@16
 ---
@@ -38,14 +38,14 @@ Tailwind through `@tailwindcss/turbopack` (a `turbopack.rules` entry in
 ESLint uses flat config importing `eslint-config-next/core-web-vitals` and
 `eslint-config-next/typescript`.
 
-Version pins written by the scaffolder: `next@16`, `react@19.3.0`,
-`react-dom@19.3.0`, `typescript@^5`, `tailwindcss@4.3.3`,
-`@tailwindcss/turbopack@4.3.3` (exact pins as of 16.4.6, previously `^4`; Tailwind
-4.3.4 breaks on Node before 20.19 / 22.12), `eslint@^9` (flat config),
-`@types/node@^20`, `@types/react@^19`. Ecosystem
-latest runs ahead of several of these (`typescript@7.x`, `eslint@10.x`,
-`@types/node@26.x`); moving past the scaffolded pins is a deliberate choice, not
-a default. Minimum Node.js is 20.9; minimum TypeScript is 5.1.
+Version pins written by the scaffolder (as of create-next-app 16.5.1): `next`
+at the CLI's own exact version (`16.5.1`), `react@19.3.1`, `react-dom@19.3.1`,
+`typescript@^5`, `tailwindcss@4.3.3`, `@tailwindcss/turbopack@4.3.3` (exact
+pins since 16.4.6, previously `^4`), `eslint@^10` (flat config; `^9` before
+16.5.0), `@types/node@^20`, `@types/react@^19`. Ecosystem latest runs ahead of
+several of these (`typescript@7.x`, `@types/node@26.x`); moving past the
+scaffolded pins is a deliberate choice, not a default. Minimum Node.js is 20.9;
+minimum TypeScript is 5.1.
 
 ## Scaffolder behavior
 
@@ -77,8 +77,8 @@ Turbopack needs no flag in Next 16: it is the default for dev and build, and
 `create-next-app` always scaffolds for it (`--rspack` selects Rspack). Since
 16.2.0 the CLI no longer declares `--turbopack` or `--webpack`; its parser
 silently ignores unknown flags, so `--webpack` does NOT produce a webpack
-project (the official CLI docs page still lists both). The opt-out is at run
-time: `next dev --webpack` / `next build --webpack`.
+project (the official CLI docs page no longer lists either). The opt-out is at
+run time: `next dev --webpack` / `next build --webpack`.
 
 Writes `next.config.ts`, `package.json`, `tsconfig.json`, `next-env.d.ts`,
 `eslint.config.mjs`, `app/layout.tsx`, `app/page.tsx`,
@@ -89,7 +89,9 @@ Writes `next.config.ts`, `package.json`, `tsconfig.json`, `next-env.d.ts`,
 `--no-agents-md` it also writes `AGENTS.md` (and `CLAUDE.md` on 16.2 and 16.3).
 The CLI runs `npm install` (or detected pm) by default;
 the headless run accepts that without a prompt. Lockfile produced (`package-lock.json`
-unless yarn/pnpm/bun detected).
+unless yarn/pnpm/bun detected). Unless the target is already inside a git
+repository or `--disable-git` is passed, the CLI also runs `git init`, stages
+everything and makes a first commit ("Initial commit from Create Next App").
 
 `--src-dir` controls whether `app/` lives at root or under `src/`; not in our
 default flag set (defaults to root-level `app/`).
@@ -137,6 +139,9 @@ default flag set (defaults to root-level `app/`).
 - Next 16.4 (2026-10-06): `create-next-app` enables Cache Components by default
   and scaffolds React 19.3.0, Tailwind via `@tailwindcss/turbopack`, and
   `AGENTS.md` only (no `CLAUDE.md`); `eslint-config-next` supports ESLint 10.
+- Next 16.5 (2026-12-02; 16.5.1 on 2026-12-07): Turbopack garbage collection on
+  by default; `experimental.lockDistDir` removed; `create-next-app` writes
+  `eslint@^10` and React 19.3.1.
 - Next 15 (2024 H4 → stable 2025): React 19 baseline; Turbopack stable for dev,
   preview-stable for build; async `cookies()`/`headers()`/`params`/`searchParams`;
   `next.config.ts` TypeScript config.

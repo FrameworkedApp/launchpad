@@ -1,6 +1,6 @@
 ---
 generated_by: hand-authored
-last_validated: 2026-11-10
+last_validated: 2026-12-08
 purpose: rationale-generation context for /lp-pick-stack
 ---
 
@@ -155,8 +155,8 @@ candidate stack was NOT chosen:
 - **Express for new APIs**: Hono or FastAPI is the modern path; Express is
   legacy unless the team has institutional ESM/middleware investment
 - **Remix as a separate framework**: Remix v2's React-based continuation is
-  React Router v7 (2024), and Remix 3 (beta 2026-04-30) dropped React entirely,
-  so "Remix" is ambiguous and rarely what a React team wants today. A React
+  React Router v7 (2024), and Remix 3 (beta 2026-04-30, stable 2026-10-01)
+  dropped React entirely, so "Remix" is ambiguous and rarely what a React team wants today. A React
   team reaching for Remix should write React Router (v8 since 2026-06) inside a
   Next or standalone Vite shell
 - **Webpack for new bundling**: Vite (Astro/SvelteKit/Vite-projects) or

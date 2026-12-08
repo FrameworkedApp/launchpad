@@ -2,7 +2,7 @@
 stack: eleventy
 pillar: Frontend Content
 type: curate
-last_validated: 2026-11-10
+last_validated: 2026-12-08
 scaffolder_command: (curate — no npm create CLI; manual scaffold per this doc)
 scaffolder_command_pinned_version: "@11ty/eleventy@3"
 ---
@@ -92,11 +92,13 @@ Post-scaffold install runs separately via the cross-cutting wiring step.
 
 ## Version evolution
 
-- Build Awesome / Eleventy 4 (alpha as of 2026-11, latest 4.0.0-alpha.10): the
+- Build Awesome / Eleventy 4 (alpha as of 2026-12, latest 4.0.0-alpha.12 on
+  2026-11-19): the
   project was rebranded to "Build Awesome" on 2026-03-03 and the repo moved to
   `11ty/buildawesome`; the stable npm package is still `@11ty/eleventy`
   (`latest` is 3.1.x), while v4 alphas also publish as
-  `@awesome.me/buildawesome@alpha`. v4 raises the Node minimum to 22.15,
+  `@awesome.me/buildawesome@alpha` (and as the `canary` dist-tag of
+  `@11ty/eleventy`). v4 raises the Node minimum to 22.15,
   removes `setDataDeepMerge(false)` and the `slug` filter, and swaps Nunjucks
   for the `@11ty/nunjucks` fork. Do not pin to 4.x until stable.
 - Eleventy 3 (stable 2024-10-01): full ESM support added while KEEPING
