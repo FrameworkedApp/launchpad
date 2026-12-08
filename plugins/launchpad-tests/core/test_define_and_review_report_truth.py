@@ -139,7 +139,7 @@ def test_local_base_review_runs_database_detection() -> None:
     at = step_1.index("db_change_detector.py")
     detector = step_1[at - 400 : at]
     assert "Step 1.A not triggered" not in detector
-    assert "local-base mode with `$LOCAL_BASE` in\n  place of `origin/main`" in detector
+    assert "local-base mode with `$LOCAL_BASE_REF` in\n  place of `origin/main`" in detector
     case_2 = _section(text, "**Case 2:", "**Both cases share")
     assert "run Step 1 (database detection included)" in case_2
 
@@ -224,6 +224,27 @@ def test_a_default_branch_with_unrelated_history_is_not_a_local_base(tmp_path: P
     _git(repo, "add", "c.txt")
     _git(repo, "commit", "-qm", "c")
     assert _local_base(repo) == ""
+
+
+def test_a_tag_named_like_the_default_branch_does_not_replace_it(tmp_path: Path) -> None:
+    """Git prefers a tag over a branch of the same name, so bare names are ambiguous."""
+    repo = _repo(tmp_path, "main")
+    _branch_with_commit(repo)
+    _git(repo, "tag", "main", "HEAD")
+    script = (
+        _detection_snippet()
+        + '\nprintf "%s|%s|" "$LOCAL_BASE" "$LOCAL_BASE_REF"'
+        + '\ngit diff --name-only "$LOCAL_BASE_REF...HEAD"\n'
+    )
+    result = subprocess.run(
+        ["bash", "-c", script], cwd=repo, capture_output=True, text=True, env=_env(), check=True
+    )
+    assert result.stdout == "main|refs/heads/main|b.txt\n"
+    text = _read("lp-review.md")
+    case_2 = _section(text, "**Case 2:", "**Both cases share")
+    assert "with `$LOCAL_BASE_REF` in place of\n  `origin/main` everywhere" in case_2
+    assert "`review_base_sha = git merge-base <LOCAL_BASE_REF> HEAD`" in case_2
+    assert "`$LOCAL_BASE` in place of" not in text
 
 
 def test_empty_scope_is_reported_as_nothing_to_review() -> None:

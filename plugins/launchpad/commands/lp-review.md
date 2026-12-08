@@ -45,7 +45,7 @@ git diff --name-only origin/main...HEAD
 - Record `review_scope_mode = normal`, `review_diff_base = origin/main`, `review_head_identity = git rev-parse HEAD`, and `review_base_sha = git merge-base origin/main HEAD`
 - Set `review_commit_range = <review_base_sha>..HEAD` and record `review_commit_log` from `git log --format=fuller "$review_base_sha"..HEAD`; this exact merge-base-derived range matches the three-dot diff and is authoritative for claims auditing
 
-- In normal mode, and in Step 1.A's local-base mode with `$LOCAL_BASE` in
+- In normal mode, and in Step 1.A's local-base mode with `$LOCAL_BASE_REF` in
   place of `origin/main`, run
   `set -o pipefail; git diff --name-only -z origin/main...HEAD | python3 "${CLAUDE_PLUGIN_ROOT}/scripts/db_change_detector.py" --null --repo-root .`.
   Store the JSON as `db_review`; set `db_changes = db_review.db_changes`.
@@ -67,11 +67,18 @@ Detection (run BEFORE the diff command above):
 HAS_HEAD=$(git rev-parse --verify HEAD >/dev/null 2>&1 && echo yes || echo no)
 HAS_REMOTE=$(git rev-parse --verify origin/main >/dev/null 2>&1 && echo yes || echo no)
 LOCAL_BASE=""
+LOCAL_BASE_REF=""
 if [ "$HAS_HEAD" = yes ] && [ "$HAS_REMOTE" = no ]; then
   for b in "$(git config --get init.defaultBranch)" main master; do
-    if [ -n "$b" ] && git rev-parse --verify --quiet "refs/heads/$b" >/dev/null \
-      && git merge-base "refs/heads/$b" HEAD >/dev/null 2>&1 \
-      && [ "$(git rev-list --count "$b..HEAD")" -gt 0 ]; then LOCAL_BASE=$b; break; fi
+    [ -n "$b" ] || continue
+    ref="refs/heads/$b"
+    if git rev-parse --verify --quiet "$ref" >/dev/null \
+      && git merge-base "$ref" HEAD >/dev/null 2>&1 \
+      && [ "$(git rev-list --count "$ref..HEAD")" -gt 0 ]; then
+      LOCAL_BASE=$b
+      LOCAL_BASE_REF=$ref
+      break
+    fi
   done
 fi
 ```
@@ -79,7 +86,10 @@ fi
 `LOCAL_BASE` is the local default branch when it shares history with HEAD and
 HEAD has commits it lacks; it stays empty on the default branch itself, when
 no such branch exists, or when the branch has no merge base with HEAD (the
-working-tree review path then applies).
+working-tree review path then applies). `LOCAL_BASE_REF` is its full ref,
+`refs/heads/<LOCAL_BASE>`. Every git command below uses `$LOCAL_BASE_REF`, so a
+tag with the branch's name cannot stand in for the branch; `LOCAL_BASE` is
+only for the banner.
 
 **v2.1.5 round-5 fix (Codex P1-B):** The original BL-337 fix conflated `HAS_HEAD == no` and `HAS_REMOTE == no` into one branch with the same scope (untracked + staged-tracked). That's correct ONLY when there's no HEAD. For an existing-history repo missing only `origin/main` (e.g., a local-only repo, or a fork that hasn't fetched upstream yet), the conflated scope OMITS unstaged modifications to tracked files — which are exactly what the user wants reviewed locally. The two cases must branch separately:
 
@@ -95,14 +105,14 @@ working-tree review path then applies).
 
 - **Local default branch first.** If `LOCAL_BASE` is set, review the
   committed branch against it: run Step 1 (database detection included) and
-  Step 2's normal mode exactly as written, with `$LOCAL_BASE` in place of
+  Step 2's normal mode exactly as written, with `$LOCAL_BASE_REF` in place of
   `origin/main` everywhere, and
   skip the rest of this case and the shared handling below. Banner:
   `[local-base] reviewing <N> files vs local <LOCAL_BASE> (origin/main absent)`,
   plus `; uncommitted changes are not reviewed` when `git status --porcelain`
   prints anything. Set `review_scope_mode = local-base`,
-  `review_diff_base = <LOCAL_BASE>`, `review_head_identity = git rev-parse HEAD`,
-  `review_base_sha = git merge-base <LOCAL_BASE> HEAD`, and
+  `review_diff_base = <LOCAL_BASE_REF>`, `review_head_identity = git rev-parse HEAD`,
+  `review_base_sha = git merge-base <LOCAL_BASE_REF> HEAD`, and
   `review_commit_range = <review_base_sha>..HEAD`.
 - Otherwise, scope = union of three sources:
   - `git diff --name-only HEAD` (unstaged modifications to tracked files — the case Codex P1-B flagged as missing)
@@ -155,7 +165,7 @@ command that triggered the fallback in the first place. The flow MUST
 branch:
 
 - **Local-base mode** (`LOCAL_BASE` set): normal mode below, with
-  `$LOCAL_BASE` in place of `origin/main`.
+  `$LOCAL_BASE_REF` in place of `origin/main`.
 - **Pre-first-commit mode** (`HAS_HEAD == no` OR `HAS_REMOTE == no`, with
   `LOCAL_BASE` empty):
   Read patterns from `.launchpad/secret-patterns.txt`. For each file in
