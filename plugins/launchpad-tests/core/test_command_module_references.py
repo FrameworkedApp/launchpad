@@ -166,6 +166,33 @@ def test_harden_plan_filter_request_keeps_a_project_agent(tmp_path: Path) -> Non
     assert out["dropped"] == []
 
 
+def test_harden_plan_skips_specialists_when_none_fits_the_stack(tmp_path: Path) -> None:
+    """A valid zero-match result goes to the document reviewers, not to pass-through."""
+    step = _harden_step_3()
+    command = re.search(r"plugin-agent-scope-filter\.py\" (.*)\n", step)
+    assert command is not None
+    flags = command.group(1).split()
+    assert "--raise-on-no-match" in flags
+    (tmp_path / ".launchpad").mkdir()
+    (tmp_path / ".launchpad" / "config.yml").write_text("stacks: [generic]\n", encoding="utf-8")
+    flags[flags.index(".")] = str(tmp_path)
+    result = subprocess.run(
+        [sys.executable, str(FILTER), *flags],
+        input=json.dumps({"agents": ["lp-foad-go-reviewer"], "project_scopes": {}}),
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode == 3, result.stderr
+    no_match = step[step.index("**No specialist fits the stack:**") : step.index("**Pass-through fallback**")]
+    assert "exit 3" in no_match
+    assert "Dispatch no code-focused agent" in no_match
+    assert "continue to Step 3.5" in no_match
+    fallback = step[step.index("**Pass-through fallback**") : step.index("**Partial-drop banner**")]
+    assert "any status other than 3" in fallback
+
+
 def test_harden_plan_dispatches_full_only_agents_only_with_full() -> None:
     step = _harden_step_3()
     assert "- `--lightweight`: `harden_plan_agents` only." in step

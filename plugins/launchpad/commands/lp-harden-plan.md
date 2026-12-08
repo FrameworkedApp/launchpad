@@ -104,7 +104,7 @@ by running the filter script, which reads the persisted stacks itself:
 
 ```bash
 printf '%s' '{"agents": <resolved_harden_agents as JSON>, "project_scopes": <project_agent_scopes as JSON>}' \
-  | python3 "${CLAUDE_PLUGIN_ROOT}/scripts/plugin-agent-scope-filter.py" --repo-root .
+  | python3 "${CLAUDE_PLUGIN_ROOT}/scripts/plugin-agent-scope-filter.py" --repo-root . --raise-on-no-match
 ```
 
 It prints `{"stacks": [...], "agents": [...], "dropped": [...]}`. Without
@@ -113,9 +113,18 @@ Step 3.5 (doc-reviewers) is NOT filtered: they are `core_pipeline`
 always-load. Persisted scaffolders.yml keys such as `hono` are mapped to
 canonical stack ids first, as in `/lp-review` Step 3.
 
+**No specialist fits the stack:** exit 3 (`NoMatchingAgentsError`) means
+the filter ran and none of `resolved_harden_agents` matches the project's
+stacks. Dispatch no code-focused agent, emit:
+
+> ⚠ no code-focused agent matches this project's stacks; skipping to the
+> document reviewers
+
+and continue to Step 3.5. This is a valid result, not a filter failure.
+
 **Pass-through fallback** (same banner contract as `/lp-review` Step 3):
-if the filter exits non-zero, log INFO with the exception type it
-printed, and emit the FALLBACK banner:
+if the filter exits non-zero with any status other than 3, log INFO with
+the exception type it printed, and emit the FALLBACK banner:
 
 > ⚠ stack-filter unavailable (\<exception type\>); dispatching full
 > roster of N agents
