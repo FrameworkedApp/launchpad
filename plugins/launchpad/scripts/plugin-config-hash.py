@@ -71,7 +71,7 @@ def canonical_hash(payload: dict) -> str:
 
     Defined here AND in `decision_integrity.py` — both must produce the same
     bytes; the v2 module is the canonical owner, this is the v1 backport.
-    Unit test in tests/test_config_hash_backport.py asserts cross-module
+    Unit test in plugins/launchpad-tests/core/test_config_hash_backport.py asserts cross-module
     equality on a shared fixture.
     """
     if not isinstance(payload, dict):

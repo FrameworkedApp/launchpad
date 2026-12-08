@@ -94,7 +94,7 @@ STACK_FRAGMENTS_ROOT = _SCRIPTS_DIR / "plugin_stack_adapters"
 # renderer accepts the union; adapter dispatch routes ids without an
 # active `Adapter` Protocol implementation via `generic` per the existing
 # v2.0 catalog-alias pattern. The reconciliation+partition invariant is
-# guarded by `tests/test_stack_coupling_refactors.py::
+# guarded by `plugins/launchpad-tests/core/test_stack_coupling_refactors.py::
 # test_stack_id_active_enum_partition_invariant` (drift OR silent
 # active↔candidate reclassification → fail).
 STACK_ID_ACTIVE_ENUM: frozenset[str] = frozenset(

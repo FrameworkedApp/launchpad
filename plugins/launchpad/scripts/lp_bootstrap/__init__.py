@@ -88,7 +88,7 @@ class BootstrapErrorCode(StrEnum):
     since render-loop failures genuinely accumulate).
 
     The frozenset of codes is asserted in
-    `tests/test_bootstrap_manifest.py::test_no_unknown_error_codes_emitted`
+    `plugins/launchpad-tests/core/test_bootstrap_manifest.py::test_no_unknown_error_codes_emitted`
     matching the Phase 1 `IdentityValidationError` precedent.
     """
 

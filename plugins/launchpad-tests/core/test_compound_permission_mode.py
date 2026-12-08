@@ -124,8 +124,10 @@ def test_absent_key_means_auto(tmp_path: Path) -> None:
     assert "permission mode: auto" in result.stdout
 
 
-@pytest.mark.parametrize("value", ["Bypass", "auto ", "", "yolo"])
-def test_any_other_value_stops_sourcing(tmp_path: Path, value: str) -> None:
+@pytest.mark.parametrize(
+    "value", ["Bypass", "auto ", "", "yolo", "auto\n", None, True, 1, ["auto"]]
+)
+def test_any_other_value_stops_sourcing(tmp_path: Path, value: object) -> None:
     result = _run(tmp_path, {"tool": "claude", "permissionMode": value}, source_only=True)
     assert result.returncode != 0
     assert "Invalid permissionMode" in result.stderr

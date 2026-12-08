@@ -37,15 +37,19 @@ TOOL=$(jq -r '.tool // "claude"' "$CONFIG_FILE")
 command -v "$TOOL" >/dev/null 2>&1 || error "$TOOL CLI not found. Install it or change tool in config.json"
 
 # Permission mode for the agent CLI. "auto" (the default) runs the CLI in its
-# own classifier-based auto mode: it lowers risk but is not a sandbox. "bypass"
-# skips every permission check and is an explicit opt-in:
-# "permissionMode": "bypass" in scripts/compound/config.json.
+# own auto mode, which lowers risk: Claude Code's is classifier-based with no
+# sandbox, and Codex's runs in its workspace-write sandbox with automatic
+# approval review. "bypass" skips every permission check and is an explicit
+# opt-in: "permissionMode": "bypass" in scripts/compound/config.json.
 # Checked here, at source time, so a bad value stops the calling script before
-# any loop starts. Only the exact strings auto and bypass are accepted.
-PERMISSION_MODE_FILTER='if has("permissionMode") then .permissionMode else "auto" end'
-PERMISSION_MODE=$(jq -r "$PERMISSION_MODE_FILTER | tostring" "$CONFIG_FILE")
-jq -e "$PERMISSION_MODE_FILTER | . == \"auto\" or . == \"bypass\"" "$CONFIG_FILE" >/dev/null 2>&1 \
-  || error "Invalid permissionMode \"$PERMISSION_MODE\" in $CONFIG_FILE. Valid values: auto, bypass"
+# any loop starts. The value is compared as JSON, so only the exact strings
+# auto and bypass pass (not null, true, "Auto" or "auto" with a newline).
+PERMISSION_MODE_JSON=$(jq -c 'if has("permissionMode") then .permissionMode else "auto" end' "$CONFIG_FILE")
+case "$PERMISSION_MODE_JSON" in
+  '"auto"') PERMISSION_MODE=auto ;;
+  '"bypass"') PERMISSION_MODE=bypass ;;
+  *) error "Invalid permissionMode $PERMISSION_MODE_JSON in $CONFIG_FILE. Valid values: auto, bypass" ;;
+esac
 if [ "$TOOL" = "gemini" ] && [ "$PERMISSION_MODE" = "auto" ]; then
   error "Gemini CLI has no unattended mode between edit-only and full bypass. Set \"permissionMode\": \"bypass\" in $CONFIG_FILE, or set tool to claude or codex."
 fi
