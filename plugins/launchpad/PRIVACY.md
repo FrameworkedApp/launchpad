@@ -1,0 +1,48 @@
+# LaunchPad privacy statement
+
+Effective date: 2026-12-07
+
+LaunchPad is a plugin for Claude Code published by Frameworked LLC. Contact: support@frameworked.app.
+
+## What Frameworked receives
+
+Nothing. Frameworked operates no service that the plugin contacts. The plugin has no account, no sign-in, no remote analytics and no crash reporting, and it sends nothing to Frameworked.
+
+## What stays on your machine
+
+Everything LaunchPad writes stays on your computer, in the repository you run it in, or in a cache folder in your home directory:
+
+- The docs, configuration, plans, reports and review findings it writes into the repository.
+- Local telemetry: JSON Lines files under `.harness/observations/` that record which pipeline steps ran. They are never sent anywhere.
+- An audit log at `.launchpad/audit.log` that records, for each autonomous run, the time, your git user name, the commit and the command. It is ignored by git by default, so it is not committed unless you choose to track it.
+- The template cache at `~/.launchpad/template-cache` (or the folder in `LAUNCHPAD_CACHE_DIR`), which holds copies of public templates.
+- The identity values you type into `/lp-pick-stack` or `/lp-update-identity` (project name, copyright holder, email address, repository URL). They are written into that repository's own files, such as `LICENSE`, `README.md`, `CONTRIBUTING.md` and `SECURITY.md`, and become public if you publish the repository.
+
+## Credentials
+
+LaunchPad never asks for a password and stores no credentials. The compound loop reads key-shaped variables (such as `*_API_KEY` and `*_TOKEN`) from the repository's `.env.local` into its own environment, where the agent CLI you chose can read them. `/lp-preflight` sends each deploy token only to its own provider, to check that it is valid.
+
+## Third parties
+
+LaunchPad contacts outside services only when you run a command that needs them, and only with your own credentials. Each service handles what it receives under its own terms and privacy policy:
+
+- Cloudflare, Vercel and Netlify, to check deploy tokens and projects (`/lp-preflight`).
+- GitHub, through your own `git` and `gh` login: pushing branches, opening pull requests and posting comments, reading pull request and issue details, listing the names of your repository's Actions secrets, and cloning public templates.
+- The LLM provider whose key you set (Vercel AI Gateway or another endpoint you name, Anthropic, OpenAI or OpenRouter), which receives the text of the report the compound loop analyzes.
+- The provider of the agent CLI you run, such as Claude Code, Codex or Gemini CLI, which receives your prompts and the repository content the agent reads, under that provider's terms.
+
+## Retention
+
+Frameworked keeps nothing. The files LaunchPad writes stay until you delete them; removing the plugin does not remove them. Third parties keep what they receive under their own terms.
+
+## Turning off telemetry
+
+Set `telemetry: off` in `.launchpad/config.yml`. LaunchPad then writes no telemetry files in that repository.
+
+## Children
+
+LaunchPad is a developer tool and is not directed at people under 18.
+
+## Changes to this statement
+
+Changes are published in this file in the LaunchPad repository, with a new effective date, and noted in the release notes of the version that carries them.
