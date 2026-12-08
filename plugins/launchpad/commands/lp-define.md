@@ -104,7 +104,7 @@ at the **top level** as `stacks: [<id>]` (matches Phase 4
 `auto_promote_stack_to_stacks()` write location). Atomic writes route
 through `lp_bootstrap.policy.write_config_yaml_atomic` (Phase 8.5
 `atomic_write_replace` lint allowlist surface). On re-run, the persisted
-stacks are read via `plugin_config_loader.read_stacks()` which layers
+stacks are read via `read_stacks()` in `plugin-config-loader.py`, which layers
 over `auto_promote_stack_to_stacks()` and discards the returned warnings
 list (caller-side tuple-discard; no helper modification).
 
@@ -177,10 +177,15 @@ The 5-state enum dispatches as follows:
 Before any write fires, surface the consent prompt:
 
 ```
-LaunchPad will create N files in your project, including 7 executable bash
-scripts that run on git commit. Files: [list].
+LaunchPad will create N files in your project, including E executable
+scripts (marked * in the list). Files: [list].
 Proceed? [Y/n]
 ```
+
+Count N and E from the files this run will create, never from a fixed
+number: E is the number of those files whose row in `INFRASTRUCTURE_FILES`
+(`scripts/lp_bootstrap/__init__.py`) has an executable mode, such as the
+compound loop scripts and the git hook helpers that lefthook runs on commit.
 
 Default Y. CI / scripted contexts must pass `--accept-bootstrap` so the
 non-interactive flow honors the consent gate without a TTY (per harden
@@ -277,31 +282,34 @@ rather than inventing numbers.
 
 ### Brownfield variant
 
-If `cwd_state != "empty"` OR no scaffold-receipt is available, render with
-filesystem-only counts (no chain-of-custody, no receipt SHA cross-check):
+If `cwd_state != "empty"` OR no scaffold-receipt is available, render each
+line from what exists on disk after this run (no chain-of-custody, no
+receipt SHA cross-check). Never print "verified", "installed" or "all gates
+green" for a gate whose files are absent, including when the user declined
+the infrastructure prompt:
 
 ```
-✓ Tier 1 governance verified — all gates green:
+Tier 1 governance after this run:
 
-  • REPOSITORY_STRUCTURE.md — <N> paths whitelisted (<M> new this run)
-    → structure-drift detector blocks misplaced files before merge
-  • lefthook pre-commit hooks — installed/verified: secret-scan,
-    structure-drift, typecheck, lint
-    → catches secrets and broken types at commit time, not in CI
-  • .launchpad/config.yml — <N> slash commands wired
-    → consistent automation semantics across sessions
-  • .harness/ — <N> observations, <M> todos (last run: <timestamp>)
-    → continuity across sessions; review agents read past learnings
-  • docs/architecture/ — 4 architecture docs refreshed against
-    your current code
-    → re-renders pick up changes since last /lp-define run
+  • REPOSITORY_STRUCTURE.md: <N> paths whitelisted (<M> new this run);
+    enforced: <yes, by scripts/maintenance/check-repo-structure.sh | no, the
+    structure check is not installed>
+  • lefthook pre-commit hooks: <configured in lefthook.yml and active in
+    .git/hooks | configured, not active until `lefthook install` runs |
+    not installed>
+  • .launchpad/config.yml: <N> slash commands wired; <K> of test,
+    typecheck, lint and build set (empty lists are skipped)
+  • .harness/: <N> observations, <M> todos | not created
+  • docs/architecture/: <N> architecture docs written or refreshed this run
 
 Telemetry: local-only (.harness/observations/v2-pipeline-*.jsonl).
 Opt out via .launchpad/config.yml: telemetry: off.
-
-Run /help to see your slash commands, or /lp-build when you're
-ready to ship a feature.
 ```
+
+When any gate reads "not installed" or "not created", add one line naming
+how to add it: run `/lp-define` again and accept the infrastructure prompt,
+or run `/lp-bootstrap`. Close with the next step, `/lp-shape-section
+<name>`, and suggest `/lp-build` only when the hooks are active.
 
 ### Telemetry-disabled modifier
 

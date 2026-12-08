@@ -1,0 +1,156 @@
+"""What /lp-define and /lp-review tell the user matches what happened.
+
+- The infrastructure consent counts executable files from the run instead of
+  printing a fixed number (it once said 7 while the overlay held 12).
+- /lp-define's brownfield panel reports each gate from disk and never claims
+  "all gates green" when the hooks were not installed.
+- /lp-review with no `origin/main` reviews the branch against a local default
+  branch when HEAD is ahead of it, and says plainly when there is nothing to
+  review instead of reporting a clean review of an empty scope.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+PLUGIN = Path(__file__).resolve().parents[2] / "launchpad"
+COMMANDS = PLUGIN / "commands"
+SCRIPTS = PLUGIN / "scripts"
+
+
+def _read(name: str) -> str:
+    return (COMMANDS / name).read_text(encoding="utf-8")
+
+
+def _section(text: str, start: str, end: str) -> str:
+    i = text.index(start)
+    return text[i : text.index(end, i + len(start))]
+
+
+# Consent count
+
+
+@pytest.mark.parametrize("command", ["lp-define.md", "lp-bootstrap.md"])
+def test_consent_prompt_counts_executables_from_the_run(command: str) -> None:
+    text = _read(command)
+    block = _section(text, "LaunchPad will create N files", "Proceed? [Y/n]")
+    assert "including E executable" in block
+    assert re.search(r"\d+\s+executable", block) is None
+    assert "never from a fixed" in text
+    assert "INFRASTRUCTURE_FILES" in text
+
+
+def test_overlay_marks_executables_by_mode() -> None:
+    if str(SCRIPTS) not in sys.path:
+        sys.path.insert(0, str(SCRIPTS))
+    import lp_bootstrap
+
+    executables = [row[1] for row in lp_bootstrap.INFRASTRUCTURE_FILES if row[3] & 0o111]
+    assert "scripts/compound/loop.sh" in executables
+    assert "scripts/hooks/audit-skills.sh" in executables
+    assert ".gitignore" not in executables
+
+
+# Brownfield panel
+
+
+def test_brownfield_panel_reports_gates_from_disk() -> None:
+    text = _read("lp-define.md")
+    body = _section(text, "### Brownfield variant", "### Telemetry-disabled modifier")
+    assert "all gates green:" not in body
+    assert "installed/verified" not in body
+    assert "Tier 1 governance after this run:" in body
+    assert "not installed" in body
+    assert "declined" in body and "the infrastructure prompt" in body
+
+
+# Review base with no remote
+
+
+def _detection_snippet() -> str:
+    text = _read("lp-review.md")
+    start = text.index("HAS_HEAD=$(git rev-parse")
+    return text[start : text.index("```", start)]
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, env=_env())
+
+
+def _env() -> dict[str, str]:
+    return {
+        **os.environ,
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_AUTHOR_NAME": "t",
+        "GIT_AUTHOR_EMAIL": "t@invalid",
+        "GIT_COMMITTER_NAME": "t",
+        "GIT_COMMITTER_EMAIL": "t@invalid",
+    }
+
+
+def _repo(tmp_path: Path, default: str) -> Path:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", default)
+    (repo / "a.txt").write_text("a\n", encoding="utf-8")
+    _git(repo, "add", "a.txt")
+    _git(repo, "commit", "-qm", "a")
+    return repo
+
+
+def _local_base(repo: Path) -> str:
+    script = _detection_snippet() + '\nprintf "%s" "$LOCAL_BASE"\n'
+    result = subprocess.run(
+        ["bash", "-c", script], cwd=repo, capture_output=True, text=True, env=_env(), check=True
+    )
+    return result.stdout
+
+
+def _branch_with_commit(repo: Path) -> None:
+    _git(repo, "switch", "-qc", "feature")
+    (repo / "b.txt").write_text("b\n", encoding="utf-8")
+    _git(repo, "add", "b.txt")
+    _git(repo, "commit", "-qm", "b")
+
+
+@pytest.mark.parametrize("default", ["main", "master"])
+def test_feature_branch_without_remote_uses_the_local_default(tmp_path: Path, default: str) -> None:
+    repo = _repo(tmp_path, default)
+    _branch_with_commit(repo)
+    assert _local_base(repo) == default
+
+
+def test_init_default_branch_is_tried_first(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, "trunk")
+    _git(repo, "config", "init.defaultBranch", "trunk")
+    _branch_with_commit(repo)
+    assert _local_base(repo) == "trunk"
+
+
+def test_on_the_default_branch_there_is_no_local_base(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, "main")
+    assert _local_base(repo) == ""
+
+
+def test_no_main_or_master_means_no_local_base(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, "work")
+    _branch_with_commit(repo)
+    assert _local_base(repo) == ""
+
+
+def test_empty_scope_is_reported_as_nothing_to_review() -> None:
+    text = _read("lp-review.md")
+    case2 = _section(text, "**Case 2: `HAS_HEAD == yes` AND `HAS_REMOTE == no`", "**Both cases share")
+    assert "[local-base]" in case2
+    assert "review_scope_mode = local-base" in case2
+    assert "Nothing to review:" in case2
+    assert "Never\n  report an empty scope as a clean review." in case2
+    step2 = _section(text, "## Step 2: Pre-dispatch Secret Scan", "## Step 3:")
+    assert "**Local-base mode** (`LOCAL_BASE` set)" in step2

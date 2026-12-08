@@ -34,8 +34,12 @@ simplicity P1-S2 dropped).
 
 from __future__ import annotations
 
+import argparse
 import functools
+import importlib.util
+import json
 import logging
+import os
 import re
 import sys
 import threading
@@ -43,7 +47,12 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from types import MappingProxyType
 
-import yaml
+# Vendored PyYAML, as in plugin-config-loader.py, so the command below runs.
+_VENDOR = Path(__file__).resolve().parent / "plugin_stack_adapters" / "_vendor"
+if _VENDOR.is_dir() and str(_VENDOR) not in sys.path:
+    sys.path.insert(0, str(_VENDOR))
+
+import yaml  # noqa: E402
 
 try:
     from yaml import CSafeLoader as _SafeLoader  # type: ignore
@@ -390,6 +399,42 @@ def last_dropped_names() -> list[str]:
         return list(_last_dropped)
 
 
+def main(argv: list[str] | None = None) -> int:
+    """`/lp-review` and `/lp-harden-plan` Step 3: stdin `{"agents", "project_scopes"}`
+    JSON in, `{"stacks", "agents", "dropped"}` JSON out. Stacks come from
+    `read_stacks` in plugin-config-loader.py. Exit 3: NoMatchingAgentsError.
+    """
+    parser = argparse.ArgumentParser(description="Filter review agents by stack.")
+    parser.add_argument("--repo-root", default=os.getcwd())
+    parser.add_argument("--raise-on-no-match", action="store_true")
+    args = parser.parse_args(argv)
+    try:
+        request = json.loads(sys.stdin.read() or "{}")
+        spec = importlib.util.spec_from_file_location(
+            "plugin_config_loader", _SCRIPTS_DIR / "plugin-config-loader.py"
+        )
+        if spec is None or spec.loader is None:
+            raise ImportError("plugin-config-loader.py not found")
+        loader = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(loader)
+        stacks = loader.read_stacks(Path(args.repo_root))
+        agents = filter_agents_by_stacks(
+            request.get("agents", []),
+            stacks,
+            prevalidated_project_scopes=request.get("project_scopes") or None,
+            raise_on_no_match=args.raise_on_no_match,
+        )
+    except NoMatchingAgentsError as exc:
+        print(f"NoMatchingAgentsError: {exc}", file=sys.stderr)
+        return 3
+    except Exception as exc:  # noqa: BLE001 -- callers fall back on any failure
+        print(f"{type(exc).__name__}: {exc}", file=sys.stderr)
+        return 1
+    result = {"stacks": stacks, "agents": agents, "dropped": last_dropped_names()}
+    print(json.dumps(result))
+    return 0
+
+
 __all__ = [
     "STACK_SCOPE_REGEX",
     "STACK_FAMILY_MEMBERS",
@@ -401,3 +446,7 @@ __all__ = [
     "last_dropped_names",
     "_load_agent_index",
 ]
+
+
+if __name__ == "__main__":
+    sys.exit(main())

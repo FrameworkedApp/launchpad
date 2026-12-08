@@ -65,7 +65,17 @@ Detection (run BEFORE the diff command above):
 ```bash
 HAS_HEAD=$(git rev-parse --verify HEAD >/dev/null 2>&1 && echo yes || echo no)
 HAS_REMOTE=$(git rev-parse --verify origin/main >/dev/null 2>&1 && echo yes || echo no)
+LOCAL_BASE=""
+if [ "$HAS_HEAD" = yes ] && [ "$HAS_REMOTE" = no ]; then
+  for b in "$(git config --get init.defaultBranch)" main master; do
+    if [ -n "$b" ] && git rev-parse --verify --quiet "refs/heads/$b" >/dev/null \
+      && [ "$(git rev-list --count "$b..HEAD")" -gt 0 ]; then LOCAL_BASE=$b; break; fi
+  done
+fi
 ```
+
+`LOCAL_BASE` is the local default branch when HEAD has commits it lacks; it
+stays empty on the default branch itself or when no such branch exists.
 
 **v2.1.5 round-5 fix (Codex P1-B):** The original BL-337 fix conflated `HAS_HEAD == no` and `HAS_REMOTE == no` into one branch with the same scope (untracked + staged-tracked). That's correct ONLY when there's no HEAD. For an existing-history repo missing only `origin/main` (e.g., a local-only repo, or a fork that hasn't fetched upstream yet), the conflated scope OMITS unstaged modifications to tracked files — which are exactly what the user wants reviewed locally. The two cases must branch separately:
 
@@ -79,13 +89,28 @@ HAS_REMOTE=$(git rev-parse --verify origin/main >/dev/null 2>&1 && echo yes || e
 
 **Case 2: `HAS_HEAD == yes` AND `HAS_REMOTE == no` (existing-history, no remote base):**
 
-- Scope = union of three sources:
+- **Local default branch first.** If `LOCAL_BASE` is set, review the
+  committed branch against it: run Step 1 and Step 2's normal mode exactly
+  as written, with `$LOCAL_BASE` in place of `origin/main` everywhere, and
+  skip the rest of this case and the shared handling below. Banner:
+  `[local-base] reviewing <N> files vs local <LOCAL_BASE> (origin/main absent)`,
+  plus `; uncommitted changes are not reviewed` when `git status --porcelain`
+  prints anything. Set `review_scope_mode = local-base`,
+  `review_diff_base = <LOCAL_BASE>`, `review_head_identity = git rev-parse HEAD`,
+  `review_base_sha = git merge-base <LOCAL_BASE> HEAD`, and
+  `review_commit_range = <review_base_sha>..HEAD`.
+- Otherwise, scope = union of three sources:
   - `git diff --name-only HEAD` (unstaged modifications to tracked files — the case Codex P1-B flagged as missing)
   - `git diff --cached --name-only` (staged tracked files)
   - `git ls-files --others --exclude-standard` (untracked files)
 - The agent dispatch treats each scoped file as a normal diff vs `HEAD` (NOT a new-file diff) where the file is a tracked modification; new-file diff for untracked files. Mixed mode.
 - Banner: `[no-remote-base] reviewing <N> files vs HEAD + staged + untracked (origin/main absent)`
 - Set `review_scope_mode = no-remote-base`, `review_diff_base = HEAD`, `review_head_identity = working-tree`, `review_base_sha = git rev-parse HEAD`, `review_commit_range = working-tree-vs-HEAD`, and `review_commit_log = empty` because this fallback reviews the current staged, unstaged, and untracked bytes rather than the committed HEAD snapshot
+- **Nothing to review:** if that union is empty, print
+  `Nothing to review: origin/main is absent, HEAD has no commits beyond a local main or master, and there are no staged, unstaged or untracked changes.`
+  and stop before Step 1.5. Dispatch no agents and write no todos and no
+  review summary; in headless mode return that line as the result. Never
+  report an empty scope as a clean review.
 
 **Both cases share the post-scoping handling:**
 
@@ -124,7 +149,10 @@ fallback fired (`HAS_HEAD == no` OR `HAS_REMOTE == no`), the
 command that triggered the fallback in the first place. The flow MUST
 branch:
 
-- **Pre-first-commit mode** (`HAS_HEAD == no` OR `HAS_REMOTE == no`):
+- **Local-base mode** (`LOCAL_BASE` set): normal mode below, with
+  `$LOCAL_BASE` in place of `origin/main`.
+- **Pre-first-commit mode** (`HAS_HEAD == no` OR `HAS_REMOTE == no`, with
+  `LOCAL_BASE` empty):
   Read patterns from `.launchpad/secret-patterns.txt`. For each file in
   the scoped set from Step 1.A (`--staged` or working-tree mode), read
   the FULL FILE CONTENT and scan it against the patterns (each line is
@@ -142,10 +170,19 @@ branch:
 ## Step 3: Dispatch Review Agents (parallel, all model: inherit)
 
 **Pre-filter (v2.1 Phase 6 §3.3 + DA3)**: before dispatch, narrow
-`resolved_review_agents` through `plugin_agent_scope_filter.filter_agents_by_stacks(
-resolved_review_agents, stacks, prevalidated_project_scopes=
-prevalidated_project_agent_scopes, raise_on_no_match=True)` where
-`stacks = plugin_config_loader.read_stacks(cwd)`.
+`resolved_review_agents` by running the filter script, which reads the
+persisted stacks itself and calls `filter_agents_by_stacks(agents, stacks,
+prevalidated_project_scopes=<project_scopes>, raise_on_no_match=True)`:
+
+```bash
+printf '%s' '{"agents": <resolved_review_agents as JSON>, "project_scopes": <prevalidated_project_agent_scopes as JSON>}' \
+  | python3 "${CLAUDE_PLUGIN_ROOT}/scripts/plugin-agent-scope-filter.py" --repo-root . --raise-on-no-match
+```
+
+It prints `{"stacks": [...], "agents": [...], "dropped": [...]}`; `agents` are
+the survivors and `dropped` feeds the partial-drop banner. Exit 3 means
+`NoMatchingAgentsError`; any other non-zero exit is an exception for the
+pass-through fallback.
 The filter drops agents whose `stack_scope` does not match any of the
 project's persisted stacks. Persisted scaffolders.yml keys such as `hono`
 or `next` are first mapped to canonical stack ids through the shared alias
@@ -154,16 +191,15 @@ stack still raises and takes the pass-through fallback. Step 4 (DB-only
 conditional), Step 4.5 (design and copy conditionals), and Step 4.6
 (document conditional) are NOT filtered. `/lp-review` has no Step 3.5.
 
-**All-stack-mismatch refusal:** catch
-`plugin_agent_scope_filter.NoMatchingAgentsError` before the broad fallback,
+**All-stack-mismatch refusal:** on exit 3 (`NoMatchingAgentsError`), before the broad fallback,
 persist `.harness/todos/configuration-no-stack-matching-review-agents.md` and a
 `## Review Failure` summary section using the same mode-aware lifecycle and P1
 frontmatter contract as Step 0, return a non-success command result, and HALT
 review. Name the configured roster and persisted stacks. Do NOT dispatch the
 full roster because that would re-enable stack-incompatible agents.
 
-**Pass-through fallback** (cycle-4 spec-flow P2-B): if the filter raises any
-other exception, catch broadly, log INFO with the exception type, and emit
+**Pass-through fallback** (cycle-4 spec-flow P2-B): if the filter exits with
+any other non-zero code, log INFO with the exception type it printed, and emit
 the FALLBACK banner to user-visible output:
 
 > ⚠ stack-filter unavailable (\<exception type\>); dispatching full
@@ -171,8 +207,8 @@ the FALLBACK banner to user-visible output:
 
 Then dispatch all input agents verbatim.
 
-**Partial-drop banner**: if the filter completes with non-empty
-`last_dropped_names()`, emit the PARTIAL-DROP banner:
+**Partial-drop banner**: if the filter completes with a non-empty
+`dropped` list, emit the PARTIAL-DROP banner:
 
 > ⚠ stack-filter dropped unknown names: \[\<name1\>, \<name2\>\];
 > dispatching M of N agents
