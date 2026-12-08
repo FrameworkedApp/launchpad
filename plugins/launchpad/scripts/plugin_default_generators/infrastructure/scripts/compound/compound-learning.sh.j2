@@ -10,7 +10,7 @@ source "$(dirname "$0")/lib.sh"
 cd "$PROJECT_ROOT"
 
 PROGRESS_FILE="$OUTPUT_DIR/progress.txt"
-# v2.1.5 BL-335: LaunchPad never produces `prd.json` — it produces
+# v2.1.5 BL-335: LaunchPad never produces `prd.json`; it produces
 # `docs/architecture/PRD.md` via /lp-define. The legacy CE-port assumed
 # `prd.json` (the CE plugin's artifact). Consume the canonical sources
 # the LaunchPad pipeline actually ships: PRD.md + scaffold-receipt.json.
@@ -67,7 +67,7 @@ if [ -f "$TEMPLATE_FILE" ]; then
   # P3): include PRD.md + scaffold-receipt.json when available so the
   # extractor has product/stack context for the learnings. Prior shape
   # declared `PRD_MD_FILE` + `RECEIPT_FILE` as load-bearing but never
-  # referenced them in the prompt — they were dead-code masquerading as
+  # referenced them in the prompt; they were dead-code masquerading as
   # canonical-LaunchPad-artifact integration.
   PRD_CONTEXT=""
   if [ -f "$PRD_MD_FILE" ]; then
