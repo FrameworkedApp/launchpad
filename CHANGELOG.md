@@ -8,6 +8,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 Tracked in [ROADMAP.md](ROADMAP.md). v2.1.x candidates carrying forward from v2.2.0: BL-365 (parallelize preflight probe dispatch + short-TTL cache), BL-367 (programmatic GitHub-repo linkage verification for provider project probes), BL-368 (DNS `dig +short --` sentinel bug), and BL-366 (18-item preflight polish). The v2.2 series lands the 15 operational/security infrastructure surfaces deferred from v2.0, plus BL-374 (TypeScript 5.x -> 6.x upgrade audit, seeded by v2.1.9), BL-375 (Prisma 6.x -> 7.x upgrade audit, seeded by v2.1.10), BL-377 through BL-385 (CI gate correctness, freshness-contract enforcement, lint parity, and scaffolder catalog follow-ups), BL-386 through BL-395 (Codex follow-ups), plus the 10 deferred stacks. See `docs/tasks/BACKLOG.md` for full scope.
 
+## [v2.8.0]
+
+Ready for Anthropic's plugin directory. The plugin folder gets its own README and privacy statement, support has an address, the compound loop runs in the agent CLI's auto mode by default instead of bypassing every permission check, four unused items are removed, two copy commands fold into `/lp-plan`, and the test suites move out of the plugin folder.
+
+### For LaunchPad users
+
+- **Plugin README and privacy statement.** `plugins/launchpad/README.md` (what the plugin does, what it runs, sends and fetches, limits, troubleshooting, support) and `plugins/launchpad/PRIVACY.md`. Both manifests name Frameworked LLC with `support@frameworked.app`.
+- **Compound loop permission mode.** `scripts/compound/config.json` takes `"permissionMode": "auto"` (the default) or `"bypass"`. Auto runs `claude --permission-mode auto` or `codex exec --approve-for-me`; it lowers risk and is not a sandbox. `tool: gemini` needs `bypass`. Bypass keeps the previous command lines. An edited `scripts/compound/lib.sh` keeps the old behavior until refreshed with `/lp-bootstrap --refresh scripts/compound/lib.sh`.
+- **Removed.** `/lp-copy` and `/lp-copy-review` (now `/lp-plan` Steps 2a and 2c), `/lp-feature-video` with the `lp-imgup` and `lp-rclone` skills, and `/lp-memory-report`.
+- **Fixed.** The stack filter now runs in `/lp-review` and `/lp-harden-plan`; `/lp-review` reviews against the local default branch without a remote and says "Nothing to review" when there is nothing; the consent prompt in `/lp-define` and `/lp-bootstrap` counts executable files per run; the `/lp-define` closing panel reports what was installed; `/lp-hydrate` no longer claims a SessionStart hook runs it.
+- **Documentation.** README, `SECURITY.md`, How It Works and Methodology describe auto as the default and bypass as the opt-in. The scaffolder guides are re-validated against current upstream (Hono 5, Supabase `config.jsonc`, Hugo without the extended edition, and the rest), and the scaffold contract docs are corrected, with gates that were never built documented as not built.
+
+### Plugin-internal changes
+
+- **Tests.** The suites live in `plugins/launchpad-tests/` (`core/` and `adapters/`); run them with `cd plugins/launchpad-tests && python -m pytest -q`. New tests cover the permission mode, the `/lp-plan` copy fold, command module references and the review and define reports.
+- **Release lane.** Test-only changes sit outside `plugins/launchpad/` and are classified as not shipped by the shipped prefix alone.
+- **Counts.** 41 commands, 14 skills and 40 agents.
+
 ## [v2.7.0]
 
 Design canvas. `/lp-design-canvas` lets you see and edit the design by hand on a Claude Design or Paper canvas, and LaunchPad reads exactly your edits back into `DESIGN_SYSTEM.md` or the section's code. The code stays the source of truth, and LaunchPad installs neither canvas.
