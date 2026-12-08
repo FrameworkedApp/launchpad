@@ -79,8 +79,29 @@ for i in $(seq 1 $MAX_ITERATIONS); do
   echo "  Iteration $i of $MAX_ITERATIONS"
   echo "==============================================================="
 
-  # Invoke the configured AI tool (ai_run from lib.sh)
-  OUTPUT=$(cat "$PROMPT_FILE" | ai_run 2>&1 | tee /dev/stderr) || true
+  # Invoke the configured AI tool (ai_run from lib.sh). A failure on the first
+  # iteration means the CLI could not run in this permission mode (an older
+  # CLI, or a model or account without auto mode), so the loop stops instead
+  # of retrying the same command. Once an iteration has run, a failure is
+  # reported and the loop continues, as before.
+  if OUTPUT=$(cat "$PROMPT_FILE" | ai_run 2>&1 | tee /dev/stderr); then
+    AI_STATUS=0
+  else
+    AI_STATUS=$?
+  fi
+  if [ "$AI_STATUS" -ne 0 ]; then
+    if [ "$i" -eq 1 ]; then
+      echo "" >&2
+      echo "ERROR: $TOOL exited with status $AI_STATUS on the first iteration (permission mode: $PERMISSION_MODE). Its output is above." >&2
+      if [ "$PERMISSION_MODE" = "auto" ]; then
+        echo "Update the $TOOL CLI, or set \"permissionMode\": \"bypass\" in scripts/compound/config.json, then run the loop again." >&2
+      else
+        echo "Check that the $TOOL CLI runs and is signed in, then run the loop again." >&2
+      fi
+      exit "$AI_STATUS"
+    fi
+    echo "Iteration $i: $TOOL exited with status $AI_STATUS."
+  fi
 
   # Update Kanban board after each iteration
   "$SCRIPT_DIR/board.sh" --md "$PRD_FILE" "$PROJECT_ROOT/docs/tasks/board.md" || true

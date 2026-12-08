@@ -73,6 +73,7 @@ LaunchPad runs on your machine. Frameworked operates no service the plugin conta
 - **A command stops and points you to `/lp-define`.** It checks for `.launchpad/config.yml` or `.launchpad/agents.yml` first. Run `/lp-define` once in that repository.
 - **A script says TOML parsing requires Python 3.11.** Your `python3` is older than 3.11. Install Python 3.11 or later and make it the `python3` on your `PATH`.
 - **The loop exits with "jq is required".** Install `jq` (`brew install jq` on macOS, your package manager elsewhere).
+- **The loop stops after its first iteration with "exited with status".** The agent CLI could not run in the chosen mode, often because the CLI is too old for auto mode. The CLI's own message is printed above the error. Update the CLI, or opt into `bypass` as described above.
 - **The loop finished but changed nothing.** Auto mode was unavailable (an unsupported model, or turned off by an administrator) or refused every action, so the CLI denied what it would have asked about. Check the loop's log line, which names the tool and mode; update Claude Code or change the model, or opt into `bypass` as described above.
 - **`/lp-build` refuses to start.** Autonomous runs need `.launchpad/autonomous-ack.md` in the repository. Create it only if you want unattended builds there.
 
