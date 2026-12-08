@@ -92,3 +92,44 @@ def test_filter_command_exits_3_when_no_agent_matches(tmp_path: Path) -> None:
     assert result.returncode == 3
     assert result.stderr.startswith("NoMatchingAgentsError:")
     assert result.stdout == ""
+
+
+def _filter_raw(tmp_path: Path, stdin: str) -> subprocess.CompletedProcess[str]:
+    (tmp_path / ".launchpad").mkdir(exist_ok=True)
+    (tmp_path / ".launchpad" / "config.yml").write_text("stacks: [generic]\n", encoding="utf-8")
+    return subprocess.run(
+        [sys.executable, str(FILTER), "--repo-root", str(tmp_path)],
+        input=stdin,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+
+def test_filter_command_exits_1_on_input_it_cannot_parse(tmp_path: Path) -> None:
+    """Exit 1 is the signal the commands' pass-through fallback acts on."""
+    result = _filter_raw(tmp_path, "not json")
+    assert result.returncode == 1
+    assert result.stderr.startswith("JSONDecodeError:")
+    assert result.stdout == ""
+
+
+def test_filter_command_keeps_a_project_agent_whose_scope_matches(tmp_path: Path) -> None:
+    request = {
+        "agents": ["lp-testing-reviewer", "project-reviewer", "project-go-reviewer"],
+        "project_scopes": {"project-reviewer": "stack:any", "project-go-reviewer": "stack:go"},
+    }
+    result = _filter_raw(tmp_path, json.dumps(request))
+    assert result.returncode == 0, result.stderr
+    out = json.loads(result.stdout)
+    assert out["agents"] == ["lp-testing-reviewer", "project-reviewer"]
+    assert out["dropped"] == []
+
+
+def test_filter_command_exits_1_on_an_invalid_project_scope(tmp_path: Path) -> None:
+    request = {"agents": ["project-reviewer"], "project_scopes": {"project-reviewer": "bogus"}}
+    result = _filter_raw(tmp_path, json.dumps(request))
+    assert result.returncode == 1
+    assert result.stderr.startswith("ValueError:")
+    assert result.stdout == ""
