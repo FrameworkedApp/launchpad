@@ -92,6 +92,44 @@ def test_brownfield_panel_finds_the_hooks_folder_through_git(tmp_path: Path) -> 
     assert hooks_path() == ".githooks"
 
 
+def _hooks_active_check() -> str:
+    body = _section(_read("lp-define.md"), "### Brownfield variant", "### Telemetry-disabled modifier")
+    block = _section(body, "Decide it with:", "\n```\n")
+    return block.split("```bash\n", 1)[1]
+
+
+@pytest.mark.parametrize(
+    ("hook", "mode", "expected"),
+    [
+        (None, 0, "no"),
+        ("#!/bin/sh\nlefthook run pre-commit\n", 0o644, "no"),
+        ("#!/bin/sh\nexec other-tool pre-commit\n", 0o755, "no"),
+        ("#!/bin/sh\nlefthook run pre-commit\n", 0o755, "yes"),
+    ],
+    ids=["no-hook", "not-executable", "another-tool", "lefthook"],
+)
+def test_brownfield_panel_counts_only_an_executable_lefthook_hook_as_active(
+    tmp_path: Path, hook: str | None, mode: int, expected: str
+) -> None:
+    body = _section(_read("lp-define.md"), "### Brownfield variant", "### Telemetry-disabled modifier")
+    assert "suggest `/lp-build` only when `HOOKS_ACTIVE=yes`" in body
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "config", "core.hooksPath", ".githooks"], cwd=tmp_path, check=True)
+    if hook is not None:
+        hooks = tmp_path / ".githooks"
+        hooks.mkdir()
+        (hooks / "pre-commit").write_text(hook, encoding="utf-8")
+        (hooks / "pre-commit").chmod(mode)
+    result = subprocess.run(
+        ["bash", "-c", _hooks_active_check() + '\nprintf %s "$HOOKS_ACTIVE"'],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout == expected
+
+
 # Review base with no remote
 
 

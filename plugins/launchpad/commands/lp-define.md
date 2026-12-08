@@ -308,12 +308,23 @@ Opt out via .launchpad/config.yml: telemetry: off.
 
 `<hooks folder>` is the path `git rev-parse --git-path hooks` prints, which
 follows `core.hooksPath` and linked worktrees; never assume `.git/hooks`. The
-hooks are active when that folder holds a `pre-commit` hook.
+hooks are active only when that folder's `pre-commit` hook is executable and
+runs lefthook; a hook that is not executable, or one another tool installed,
+reads "configured, not active until `lefthook install` runs". Decide it with:
+
+```bash
+HOOKS_DIR=$(git rev-parse --git-path hooks)
+if [ -x "$HOOKS_DIR/pre-commit" ] && grep -q lefthook "$HOOKS_DIR/pre-commit"; then
+  HOOKS_ACTIVE=yes
+else
+  HOOKS_ACTIVE=no
+fi
+```
 
 When any gate reads "not installed" or "not created", add one line naming
 how to add it: run `/lp-define` again and accept the infrastructure prompt,
 or run `/lp-bootstrap`. Close with the next step, `/lp-shape-section
-<name>`, and suggest `/lp-build` only when the hooks are active.
+<name>`, and suggest `/lp-build` only when `HOOKS_ACTIVE=yes`.
 
 ### Telemetry-disabled modifier
 
