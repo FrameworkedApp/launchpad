@@ -95,6 +95,17 @@ def test_brownfield_panel_finds_the_hooks_folder_through_git(tmp_path: Path) -> 
 # Review base with no remote
 
 
+def test_local_base_review_runs_database_detection() -> None:
+    text = _read("lp-review.md")
+    step_1 = _section(text, "## Step 1: Determine Diff Scope", "### Step 1.A")
+    at = step_1.index("db_change_detector.py")
+    detector = step_1[at - 400 : at]
+    assert "Step 1.A not triggered" not in detector
+    assert "local-base mode with `$LOCAL_BASE` in\n  place of `origin/main`" in detector
+    case_2 = _section(text, "**Case 2:", "**Both cases share")
+    assert "run Step 1 (database detection included)" in case_2
+
+
 def _detection_snippet() -> str:
     text = _read("lp-review.md")
     start = text.index("HAS_HEAD=$(git rev-parse")

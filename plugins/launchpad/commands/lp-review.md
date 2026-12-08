@@ -45,7 +45,8 @@ git diff --name-only origin/main...HEAD
 - Record `review_scope_mode = normal`, `review_diff_base = origin/main`, `review_head_identity = git rev-parse HEAD`, and `review_base_sha = git merge-base origin/main HEAD`
 - Set `review_commit_range = <review_base_sha>..HEAD` and record `review_commit_log` from `git log --format=fuller "$review_base_sha"..HEAD`; this exact merge-base-derived range matches the three-dot diff and is authoritative for claims auditing
 
-- In normal mode only (Step 1.A not triggered), run
+- In normal mode, and in Step 1.A's local-base mode with `$LOCAL_BASE` in
+  place of `origin/main`, run
   `set -o pipefail; git diff --name-only -z origin/main...HEAD | python3 "${CLAUDE_PLUGIN_ROOT}/scripts/db_change_detector.py" --null --repo-root .`.
   Store the JSON as `db_review`; set `db_changes = db_review.db_changes`.
   If the pipeline exits non-zero or its output does not parse as detector
@@ -93,8 +94,9 @@ working-tree review path then applies).
 **Case 2: `HAS_HEAD == yes` AND `HAS_REMOTE == no` (existing-history, no remote base):**
 
 - **Local default branch first.** If `LOCAL_BASE` is set, review the
-  committed branch against it: run Step 1 and Step 2's normal mode exactly
-  as written, with `$LOCAL_BASE` in place of `origin/main` everywhere, and
+  committed branch against it: run Step 1 (database detection included) and
+  Step 2's normal mode exactly as written, with `$LOCAL_BASE` in place of
+  `origin/main` everywhere, and
   skip the rest of this case and the shared handling below. Banner:
   `[local-base] reviewing <N> files vs local <LOCAL_BASE> (origin/main absent)`,
   plus `; uncommitted changes are not reviewed` when `git status --porcelain`
