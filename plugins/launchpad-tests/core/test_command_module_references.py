@@ -133,3 +133,43 @@ def test_filter_command_exits_1_on_an_invalid_project_scope(tmp_path: Path) -> N
     assert result.returncode == 1
     assert result.stderr.startswith("ValueError:")
     assert result.stdout == ""
+
+
+def _harden_step_3() -> str:
+    text = (PLUGIN / "commands" / "lp-harden-plan.md").read_text(encoding="utf-8")
+    start = text.index("## Step 3: Dispatch Code-Focused Agents")
+    return text[start : text.index("## Step 3.5", start)]
+
+
+def test_harden_plan_resolves_agents_before_filtering() -> None:
+    step = _harden_step_3()
+    assert step.index("**Agent resolution:**") < step.index("**Pre-filter")
+    assert "`.claude/agents/**`" in step
+    assert "`STACK_SCOPE_REGEX`" in step
+
+
+def test_harden_plan_filter_request_keeps_a_project_agent(tmp_path: Path) -> None:
+    """Send the request exactly as Step 3 builds it: only the keys it names."""
+    step = _harden_step_3()
+    template = re.search(r"printf '%s' '(\{.*\})'", step)
+    assert template is not None
+    keys = re.findall(r'"([a-z_]+)": <[^>]+>', template.group(1))
+    values = {
+        "agents": ["lp-testing-reviewer", "project-reviewer"],
+        "project_scopes": {"project-reviewer": "stack:any"},
+    }
+    request = {key: values[key] for key in keys}
+    result = _filter_raw(tmp_path, json.dumps(request))
+    assert result.returncode == 0, result.stderr
+    out = json.loads(result.stdout)
+    assert out["agents"] == ["lp-testing-reviewer", "project-reviewer"]
+    assert out["dropped"] == []
+
+
+def test_harden_plan_dispatches_full_only_agents_only_with_full() -> None:
+    step = _harden_step_3()
+    assert "- `--lightweight`: `harden_plan_agents` only." in step
+    assert "- `--full`: `harden_plan_agents` followed by `harden_plan_conditional_agents`" in step
+    assert "Always dispatched" not in step
+    assert "Dispatch all listed agents" not in step
+    assert step.count("Dispatch the survivors once") == 1

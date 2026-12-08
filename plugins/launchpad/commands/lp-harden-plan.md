@@ -80,25 +80,38 @@ When `agents.yml` is missing, halt with the prereq error message and ask the use
 
 ## Step 3: Dispatch Code-Focused Agents (all model: inherit)
 
-Read agent names from `.launchpad/agents.yml`:
+Read agent names from `.launchpad/agents.yml` and build this run's roster
+from the intensity flag:
 
-### Always dispatched (both `--full` and `--lightweight`):
+- `--lightweight`: `harden_plan_agents` only.
+- `--full`: `harden_plan_agents` followed by `harden_plan_conditional_agents`,
+  each name once.
 
-Read `harden_plan_agents` from `agents.yml`.
+**Agent resolution:** validate each roster name against `[a-z0-9-]+` and
+resolve it to a file by scanning `${CLAUDE_PLUGIN_ROOT}/agents/**` for
+`{name}.md` (built-ins shipped with the plugin; their on-disk filenames
+already include the `lp-` prefix and `agents.yml` stores names with the
+prefix to match) first, then `.claude/agents/**` for `{name}.md`
+(project-local extensions). First match wins. For a name resolved from
+`.claude/agents/`, parse its `stack_scope` and validate it against
+`STACK_SCOPE_REGEX`, as `/lp-review` Step 0 item 4 does; skip invalid local
+frontmatter with a warning and store valid name-to-scope pairs in
+`project_agent_scopes`. If no file resolves, skip the name with a note. The
+names that resolve form `resolved_harden_agents`.
 
-**Pre-filter (v2.1 Phase 6 §3.3 + DA3)**: narrow `harden_plan_agents +
-harden_plan_conditional_agents` by running the filter script, which reads
-the persisted stacks itself:
+**Pre-filter (v2.1 Phase 6 §3.3 + DA3)**: narrow `resolved_harden_agents`
+by running the filter script, which reads the persisted stacks itself:
 
 ```bash
-printf '%s' '{"agents": <combined list as JSON>}' \
+printf '%s' '{"agents": <resolved_harden_agents as JSON>, "project_scopes": <project_agent_scopes as JSON>}' \
   | python3 "${CLAUDE_PLUGIN_ROOT}/scripts/plugin-agent-scope-filter.py" --repo-root .
 ```
 
-It prints `{"stacks": [...], "agents": [...], "dropped": [...]}`. Step 3.5
-(doc-reviewers) is NOT filtered: they are `core_pipeline` always-load.
-Persisted scaffolders.yml keys such as `hono` are mapped to canonical stack
-ids first, as in `/lp-review` Step 3.
+It prints `{"stacks": [...], "agents": [...], "dropped": [...]}`. Without
+`project_scopes`, a project-local agent is dropped as an unknown name.
+Step 3.5 (doc-reviewers) is NOT filtered: they are `core_pipeline`
+always-load. Persisted scaffolders.yml keys such as `hono` are mapped to
+canonical stack ids first, as in `/lp-review` Step 3.
 
 **Pass-through fallback** (same banner contract as `/lp-review` Step 3):
 if the filter exits non-zero, log INFO with the exception type it
@@ -107,7 +120,7 @@ printed, and emit the FALLBACK banner:
 > ⚠ stack-filter unavailable (\<exception type\>); dispatching full
 > roster of N agents
 
-Then dispatch all input agents verbatim.
+Then dispatch all of `resolved_harden_agents` verbatim.
 
 **Partial-drop banner** (cycle-4 spec-flow P2-B): if the filter
 completes with a non-empty `dropped` list, emit:
@@ -118,14 +131,8 @@ completes with a non-empty `dropped` list, emit:
 Then dispatch the M survivors. Both banners go to user-visible command
 output, not buried logs.
 
-Dispatch survivors in parallel with plan + project context + learnings + Context7 enrichment.
-
-### Conditional (`--full` only):
-
-Read `harden_plan_conditional_agents` from `agents.yml`. (Already merged
-into the filter input above.) Dispatch all listed agents in parallel.
-
-**Agent resolution:** Scan `${CLAUDE_PLUGIN_ROOT}/agents/**` for `{name}.md` (built-ins shipped with the plugin; their on-disk filenames already include the `lp-` prefix and `agents.yml` stores names with the prefix to match) first, then `.claude/agents/**` for `{name}.md` (project-local extensions). First match wins. If agent file not found, skip silently with a note.
+Dispatch the survivors once, in parallel, with plan + project context +
+learnings + Context7 enrichment.
 
 ## Step 3.5: Dispatch Document-Review Agents
 
