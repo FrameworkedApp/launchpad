@@ -145,6 +145,16 @@ def test_no_main_or_master_means_no_local_base(tmp_path: Path) -> None:
     assert _local_base(repo) == ""
 
 
+def test_a_default_branch_with_unrelated_history_is_not_a_local_base(tmp_path: Path) -> None:
+    """A three-dot diff against a branch with no merge base would fail."""
+    repo = _repo(tmp_path, "main")
+    _git(repo, "switch", "-q", "--orphan", "feature")
+    (repo / "c.txt").write_text("c\n", encoding="utf-8")
+    _git(repo, "add", "c.txt")
+    _git(repo, "commit", "-qm", "c")
+    assert _local_base(repo) == ""
+
+
 def test_empty_scope_is_reported_as_nothing_to_review() -> None:
     text = _read("lp-review.md")
     case2 = _section(text, "**Case 2: `HAS_HEAD == yes` AND `HAS_REMOTE == no`", "**Both cases share")

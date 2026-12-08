@@ -69,13 +69,16 @@ LOCAL_BASE=""
 if [ "$HAS_HEAD" = yes ] && [ "$HAS_REMOTE" = no ]; then
   for b in "$(git config --get init.defaultBranch)" main master; do
     if [ -n "$b" ] && git rev-parse --verify --quiet "refs/heads/$b" >/dev/null \
+      && git merge-base "refs/heads/$b" HEAD >/dev/null 2>&1 \
       && [ "$(git rev-list --count "$b..HEAD")" -gt 0 ]; then LOCAL_BASE=$b; break; fi
   done
 fi
 ```
 
-`LOCAL_BASE` is the local default branch when HEAD has commits it lacks; it
-stays empty on the default branch itself or when no such branch exists.
+`LOCAL_BASE` is the local default branch when it shares history with HEAD and
+HEAD has commits it lacks; it stays empty on the default branch itself, when
+no such branch exists, or when the branch has no merge base with HEAD (the
+working-tree review path then applies).
 
 **v2.1.5 round-5 fix (Codex P1-B):** The original BL-337 fix conflated `HAS_HEAD == no` and `HAS_REMOTE == no` into one branch with the same scope (untracked + staged-tracked). That's correct ONLY when there's no HEAD. For an existing-history repo missing only `origin/main` (e.g., a local-only repo, or a fork that hasn't fetched upstream yet), the conflated scope OMITS unstaged modifications to tracked files — which are exactly what the user wants reviewed locally. The two cases must branch separately:
 
