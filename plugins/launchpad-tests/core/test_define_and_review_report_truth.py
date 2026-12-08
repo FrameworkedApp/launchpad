@@ -70,6 +70,28 @@ def test_brownfield_panel_reports_gates_from_disk() -> None:
     assert "declined" in body and "the infrastructure prompt" in body
 
 
+def test_brownfield_panel_finds_the_hooks_folder_through_git(tmp_path: Path) -> None:
+    text = _read("lp-define.md")
+    body = _section(text, "### Brownfield variant", "### Telemetry-disabled modifier")
+    assert ".git/hooks |" not in body
+    assert "active in\n    <hooks folder>" in body
+    assert "`git rev-parse --git-path hooks`" in body
+
+    def hooks_path() -> str:
+        return subprocess.run(
+            ["git", "rev-parse", "--git-path", "hooks"],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    assert hooks_path() == ".git/hooks"
+    subprocess.run(["git", "config", "core.hooksPath", ".githooks"], cwd=tmp_path, check=True)
+    assert hooks_path() == ".githooks"
+
+
 # Review base with no remote
 
 

@@ -295,7 +295,7 @@ Tier 1 governance after this run:
     enforced: <yes, by scripts/maintenance/check-repo-structure.sh | no, the
     structure check is not installed>
   • lefthook pre-commit hooks: <configured in lefthook.yml and active in
-    .git/hooks | configured, not active until `lefthook install` runs |
+    <hooks folder> | configured, not active until `lefthook install` runs |
     not installed>
   • .launchpad/config.yml: <N> slash commands wired; <K> of test,
     typecheck, lint and build set (empty lists are skipped)
@@ -305,6 +305,10 @@ Tier 1 governance after this run:
 Telemetry: local-only (.harness/observations/v2-pipeline-*.jsonl).
 Opt out via .launchpad/config.yml: telemetry: off.
 ```
+
+`<hooks folder>` is the path `git rev-parse --git-path hooks` prints, which
+follows `core.hooksPath` and linked worktrees; never assume `.git/hooks`. The
+hooks are active when that folder holds a `pre-commit` hook.
 
 When any gate reads "not installed" or "not created", add one line naming
 how to add it: run `/lp-define` again and accept the infrastructure prompt,
