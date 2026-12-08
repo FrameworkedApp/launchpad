@@ -226,6 +226,16 @@ def test_a_default_branch_with_unrelated_history_is_not_a_local_base(tmp_path: P
     assert _local_base(repo) == ""
 
 
+def test_on_main_an_older_master_is_not_a_local_base(tmp_path: Path) -> None:
+    """The first branch that exists is the default; the search never falls through."""
+    repo = _repo(tmp_path, "main")
+    _git(repo, "branch", "master")
+    (repo / "b.txt").write_text("b\n", encoding="utf-8")
+    _git(repo, "add", "b.txt")
+    _git(repo, "commit", "-qm", "b")
+    assert _local_base(repo) == ""
+
+
 def test_a_tag_named_like_the_default_branch_does_not_replace_it(tmp_path: Path) -> None:
     """Git prefers a tag over a branch of the same name, so bare names are ambiguous."""
     repo = _repo(tmp_path, "main")

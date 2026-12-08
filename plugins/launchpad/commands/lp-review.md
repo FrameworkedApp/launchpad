@@ -72,19 +72,22 @@ if [ "$HAS_HEAD" = yes ] && [ "$HAS_REMOTE" = no ]; then
   for b in "$(git config --get init.defaultBranch)" main master; do
     [ -n "$b" ] || continue
     ref="refs/heads/$b"
-    if git rev-parse --verify --quiet "$ref" >/dev/null \
-      && git merge-base "$ref" HEAD >/dev/null 2>&1 \
+    git rev-parse --verify --quiet "$ref" >/dev/null || continue
+    # The first branch that exists is the default branch; never fall through.
+    if git merge-base "$ref" HEAD >/dev/null 2>&1 \
       && [ "$(git rev-list --count "$ref..HEAD")" -gt 0 ]; then
       LOCAL_BASE=$b
       LOCAL_BASE_REF=$ref
-      break
     fi
+    break
   done
 fi
 ```
 
-`LOCAL_BASE` is the local default branch when it shares history with HEAD and
-HEAD has commits it lacks; it stays empty on the default branch itself, when
+The local default branch is the first of `init.defaultBranch`, `main` and
+`master` that exists; later names are never tried. `LOCAL_BASE` is that branch
+when it shares history with HEAD and HEAD has commits it lacks; it stays empty
+on the default branch itself (even when an older `master` also exists), when
 no such branch exists, or when the branch has no merge base with HEAD (the
 working-tree review path then applies). `LOCAL_BASE_REF` is its full ref,
 `refs/heads/<LOCAL_BASE>`. Every git command below uses `$LOCAL_BASE_REF`, so a
