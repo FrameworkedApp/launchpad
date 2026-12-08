@@ -2,7 +2,7 @@
 
 Every concrete adapter (ts_monorepo, python_django, go_cli, generic) returns
 TypedDicts defined here. The composer (polyglot.py) merges adapter outputs
-against these same contracts. Unit tests in plugins/launchpad/scripts/tests/ validate every
+against these same contracts. Unit tests in plugins/launchpad-tests/ validate every
 adapter output against the contracts before the Jinja2 generator consumes it.
 
 Without these contracts, adapters drift and StrictUndefined only catches the

@@ -51,21 +51,22 @@ Note: v2.1 (BL-247) decommissioned the `*.template.*` root files. The v2.x kerne
 
 ### Allowed Directories at Root
 
-| Directory                                               | Purpose                                                                        |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `apps/`                                                 | User-facing applications (web, api)                                            |
-| `packages/`                                             | Shared internal libraries (db, shared, ui, eslint-config, typescript-config)   |
-| `scripts/`                                              | Repo-wide maintenance and automation                                           |
-| `docs/`                                                 | Centralized documentation hub                                                  |
-| `plugins/launchpad/`                                    | The LaunchPad plugin (canonical workflows plus Claude and Codex host adapters) |
-| `.claude-plugin/`                                       | Marketplace manifest (marketplace.json), points at plugins/launchpad/          |
-| `.github/`                                              | GitHub Actions, issue/PR templates                                             |
-| `.vscode/`                                              | Shared editor settings                                                         |
-| `.claude/`                                              | Project-local Claude config (hooks/, settings.json, Prompts/, profiles/)       |
-| `.launchpad/`                                           | Harness metadata: agent lists, secret patterns (upstream-synced)               |
-| `.harness/`                                             | Runtime artifacts: todos, observations, design artifacts                       |
-| `node_modules/`, `.turbo/`, `.next/`, `dist/`, `build/` | Build/cache artifacts (gitignored)                                             |
-| `.git/`                                                 | Git internals                                                                  |
+| Directory                                               | Purpose                                                                          |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `apps/`                                                 | User-facing applications (web, api)                                              |
+| `packages/`                                             | Shared internal libraries (db, shared, ui, eslint-config, typescript-config)     |
+| `scripts/`                                              | Repo-wide maintenance and automation                                             |
+| `docs/`                                                 | Centralized documentation hub                                                    |
+| `plugins/launchpad/`                                    | The LaunchPad plugin (canonical workflows plus Claude and Codex host adapters)   |
+| `plugins/launchpad-tests/`                              | The plugin's test suites (`core/`, `adapters/`), kept outside the shipped plugin |
+| `.claude-plugin/`                                       | Marketplace manifest (marketplace.json), points at plugins/launchpad/            |
+| `.github/`                                              | GitHub Actions, issue/PR templates                                               |
+| `.vscode/`                                              | Shared editor settings                                                           |
+| `.claude/`                                              | Project-local Claude config (hooks/, settings.json, Prompts/, profiles/)         |
+| `.launchpad/`                                           | Harness metadata: agent lists, secret patterns (upstream-synced)                 |
+| `.harness/`                                             | Runtime artifacts: todos, observations, design artifacts                         |
+| `node_modules/`, `.turbo/`, `.next/`, `dist/`, `build/` | Build/cache artifacts (gitignored)                                               |
+| `.git/`                                                 | Git internals                                                                    |
 
 Anything not on these lists is root clutter and must be moved.
 
@@ -163,12 +164,9 @@ docs/                                        # See Decision Tree (Section 6.1) f
 │   ├── review/                              # Code review agents
 │   └── skills/                              # Skill evaluation agents
 ├── commands/                                # Slash command definitions
-│   ├── copy.md                              # Reads copy brief and provides copy context
-│   ├── copy-review.md                       # Dispatches copy review agents
 │   ├── design-onboard.md                    # Design onboarding flows and empty states
 │   ├── design-polish.md                     # Pre-ship design refinement pass
-│   ├── design-review.md                     # Comprehensive design quality audit
-│   └── feature-video.md                     # Record feature video walkthrough
+│   └── design-review.md                     # Comprehensive design quality audit
 ├── skills/                                  # One directory per skill
 │   ├── frontend-design/                     # Distinctive, production-grade UI creation
 │   │   ├── SKILL.md
@@ -180,10 +178,6 @@ docs/                                        # See Decision Tree (Section 6.1) f
 │   │       ├── spatial-design.md
 │   │       ├── typography.md
 │   │       └── ux-writing.md
-│   ├── imgup/                               # Lightweight image hosting for quick sharing
-│   │   └── SKILL.md
-│   ├── rclone/                              # Cloud file management via rclone
-│   │   └── SKILL.md
 │   ├── responsive-design/                   # Responsive-first thinking for specs
 │   │   └── SKILL.md
 │   ├── web-design-guidelines/               # Engineering compliance checklist for web UI
@@ -203,7 +197,7 @@ docs/                                        # See Decision Tree (Section 6.1) f
 │   └── canvas/                              # Design canvas state from /lp-design-canvas (ephemeral, one machine)
 ├── observations/                            # Deferred observations for backlog (ephemeral)
 ├── references/                              # Reference-study evidence (ephemeral, self-ignoring)
-├── screenshots/                             # Browser test / feature-video screenshots (ephemeral)
+├── screenshots/                             # Browser test screenshots (ephemeral)
 └── todos/                                   # Review findings to triage (ephemeral)
 
 plugins/launchpad/                           # The LaunchPad plugin source
@@ -217,7 +211,7 @@ plugins/launchpad/                           # The LaunchPad plugin source
 ├── codex/skills/lp/                         # Codex router skill and host adapter contract
 ├── scaffolders/                             # v2.0 per-stack pattern docs with knowledge-anchor `last_validated:` + sha256 pins
 │                                            #   (astro/django/eleventy/expo/fastapi/hono/hugo/next/rails/supabase)
-└── scripts/                                 # Plugin runtime: Python helpers + adapters + tests
+└── scripts/                                 # Plugin runtime: Python helpers + adapters
     ├── plugin-*.py / plugin-*.sh            # Top-level plugin entry points (build runner, config hash, doc generator,
     │                                        #   prereq check, scaffold receipt loader, stack detector, v2 handshake lint, ...)
     ├── lp_pick_stack/                       # v2.0 pick-stack consumer: 5-question funnel, category match,
@@ -229,9 +223,13 @@ plugins/launchpad/                           # The LaunchPad plugin source
     ├── plugin_stack_adapters/               # v2.0 per-stack /lp-define adapters (10 stacks: astro, next,
     │                                        #   python_django, fastapi, rails, hugo, eleventy, expo, hono,
     │                                        #   supabase + generic + polyglot composer)
-    ├── _vendor/                             # Vendored Python deps (pinned, no network at runtime)
-    └── tests/                               # pytest suites: adapter coverage, joint pipeline smoke,
-                                             #   handshake invariants, layer materializer, build runner
+    └── _vendor/                             # Vendored Python deps (pinned, no network at runtime)
+
+plugins/launchpad-tests/                     # The plugin's test suites, outside the shipped plugin
+├── pytest.ini                               # testpaths: core adapters
+├── core/                                    # pytest suites: joint pipeline smoke, handshake invariants,
+│                                            #   layer materializer, build runner, fixtures/
+└── adapters/                                # Stack adapter tests
 ```
 
 ---
@@ -452,7 +450,7 @@ The v2.0 greenfield pipeline (`/lp-brainstorm` → `/lp-pick-stack` → `/lp-sca
 - Per-stack `/lp-define` adapter (one of: `astro`, `next`, `python_django`, `fastapi`, `rails`, `hugo`, `eleventy`, `expo`, `hono`, `supabase`) → `plugins/launchpad/scripts/plugin_stack_adapters/<stack>_adapter.py` (or `<stack>.py` for the generic/polyglot composers)
 - Pipeline-wide primitives shared across consumers (`cwd_state.py`, `path_validator.py`, `safe_run.py`, `decision_integrity.py`, `pid_identity.py`, `telemetry_writer.py`, `knowledge_anchor_loader.py`) → `plugins/launchpad/scripts/` top level
 - Per-stack pattern doc with `last_validated:` knowledge anchor and sha256 pins → `plugins/launchpad/scaffolders/<stack>-pattern.md`
-- Pytest suite for any of the above → `plugins/launchpad/scripts/tests/test_<area>.py`
+- Pytest suite for any of the above → `plugins/launchpad-tests/core/test_<area>.py` (stack adapter tests → `plugins/launchpad-tests/adapters/`); run with `cd plugins/launchpad-tests && python -m pytest -q`
 
 **Bind-via-receipt rule.** Cross-cutting wiring between layers happens through `scaffold-receipt.json` and the bound_cwd triple, NOT through inter-module imports across the consumer boundary. `lp_pick_stack/` writes the sealed decision; `lp_scaffold_stack/` reads it via `plugin-scaffold-receipt-loader.py`. Adding a direct import from `lp_scaffold_stack` into `lp_pick_stack` (or vice-versa) breaks the chain-of-custody invariant; route through the receipt instead.
 

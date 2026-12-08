@@ -15,7 +15,7 @@ def test_current_docs_report_40_agents() -> None:
 
     assert "| Sub-agents      | 40" in readme
     assert "# 40 sub-agents across 6 namespaces" in readme
-    assert "45 slash commands, 40 sub-agents, and 16 skills" in how_it_works
+    assert "41 slash commands, 40 sub-agents, and 14 skills" in how_it_works
 
 
 def test_methodology_uses_canonical_agent_ids() -> None:

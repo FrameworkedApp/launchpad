@@ -23,7 +23,7 @@ Append glob patterns to `.launchpad/secret-allowlist.txt` to exclude entire file
 
 ```
 docs/guides/SECRET_SCANNER_TUNING.md
-plugins/launchpad/scripts/tests/fixtures/**/*.example
+plugins/launchpad-tests/core/fixtures/**/*.example
 ```
 
 Use this for fixture directories, documentation that intentionally shows secret-pattern shapes, or example projects bundled for tutorial purposes.

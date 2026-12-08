@@ -90,9 +90,9 @@ The agent must confirm all of the following before closing a task:
 
 **Python (when changes touch `*.py` or `plugins/launchpad/scripts/`):**
 
-Note the cwd difference: `pytest` and `pyright` run **from `plugins/launchpad/scripts/`** (CI sets `working-directory` for both), while `ruff` runs **from the repo root** with an explicit `--config`. Each command below matches its CI invocation exactly; do not "simplify" them to a common form.
+Note the cwd difference: `pytest` runs **from `plugins/launchpad-tests/`**, where the test suites live outside the shipped plugin, and `pyright` **from `plugins/launchpad/scripts/`** (CI sets `working-directory` for both), while `ruff` runs **from the repo root** with an explicit `--config`. Each command below matches its CI invocation exactly; do not "simplify" them to a common form.
 
-- [ ] Tests pass: `cd plugins/launchpad/scripts && python -m pytest -q`
+- [ ] Tests pass: `cd plugins/launchpad-tests && python -m pytest -q`
 - [ ] Typecheck passes: `cd plugins/launchpad/scripts && pyright` (run from `plugins/launchpad/scripts/` so pyproject.toml is discovered)
 - [ ] No new lint errors, from the repo root: `ruff check --config plugins/launchpad/scripts/pyproject.toml plugins/launchpad/scripts/`
 - [ ] Format check, from the repo root: `ruff format --check --config plugins/launchpad/scripts/pyproject.toml plugins/launchpad/scripts/`
@@ -100,7 +100,7 @@ Note the cwd difference: `pytest` and `pyright` run **from `plugins/launchpad/sc
 > First-party import classification is pinned by an explicit `known-first-party`
 > enumeration in `plugins/launchpad/scripts/pyproject.toml`, so ruff returns the
 > same verdict from any invocation form. Enforced by
-> `plugins/launchpad/scripts/tests/test_lint_invocation_parity.py`.
+> `plugins/launchpad-tests/core/test_lint_invocation_parity.py`.
 
 **Universal:**
 

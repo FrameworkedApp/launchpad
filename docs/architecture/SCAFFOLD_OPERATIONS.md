@@ -203,7 +203,7 @@ GH_TOKEN="$BRANCH_PROTECTION_READ_TOKEN" gh api repos/:owner/:repo/branches/main
 
 Each job has independent failure semantics; one failing does NOT mask another. None block PRs (avoids self-DoS during reconfiguration). Catches drift during the 22-34-week dev window. The single workflow saves ~330-480 runner-minutes vs. the prior 3-workflow design while preserving per-concern cohesion. **Tag-protection rule creation + content verification is a Phase -1 manual step** documented in `docs/runbooks/branch-protection-token.md` (single runbook covers both branch + tag protection).
 
-A unit test against a mock that returns 404 (token cannot read) MUST fail with a distinct message (`reason: "branch_protection_unreadable"`), not a generic boolean false. Test fixture lives in `plugins/launchpad/scripts/tests/test_branch_protection_assertion.py`.
+A unit test against a mock that returns 404 (token cannot read) MUST fail with a distinct message (`reason: "branch_protection_unreadable"`), not a generic boolean false. Test fixture lives in `plugins/launchpad-tests/core/test_branch_protection_assertion.py`.
 
 ### Forked-PR CI safety
 
@@ -254,7 +254,7 @@ The lint validates:
 - All scaffolder pattern docs are loaded only via `knowledge_anchor_loader.read_and_verify()` (grep)
 - All subprocess calls go through `safe_run()` (grep for `subprocess.` not in helpers)
 - No `shell=True` anywhere
-- All test files under `plugins/launchpad/scripts/tests/` match `test_*.py` (CI-lint rejects hyphen-prefixed test files; CLI scripts must move to `plugins/launchpad/scripts/`)
+- All test files under `plugins/launchpad-tests/` match `test_*.py` (CI-lint rejects hyphen-prefixed test files; CLI scripts belong in `plugins/launchpad/scripts/`)
 - **Runtime budget**: <5s on the v2.0 catalog; <30s at 5x catalog growth.
 
 ## 3. Branch drift mitigation
@@ -315,9 +315,9 @@ Pre-ship gate. CI runs `plugins/launchpad/scripts/plugin-freshness-check.py` (sc
   - **Chain-of-custody assertion** (Layer 3 data-migration P1-B): the freshness-check script parses `<prior-SHA>` from the trailer and asserts it points to a commit whose tree-hash for the re-stamped doc equals the parent commit's tree-hash for that doc. A re-stamp footer pointing at an unrelated SHA is rejected — closes the lineage-forgery vector that would otherwise let an attacker (or a force-push fixup) write an arbitrary affirmation footer that the regex match alone would accept.
   - **Schema_version handling at v2.0 — pinned (Layer 7 closes L6-λ #1 + L6-λ #2; Layer 8 simplified per code-simplicity P3; Layer 9 carve-out per schema-drift P3)**: v2.0 ships TWO distinct schema_version policies, scoped by file class:
 
-    **Strict-policy files (3 v2.0 forensic surfaces — hard-reject on absent OR unknown)**: `restamp-history.jsonl`, `scaffold-rejection-<ts>.jsonl`, `tests/fixtures/manifest.yml`. v2.0-written lines carry `schema_version: "1.0"` from line 1; readers hard-reject absent OR unknown via single reasons `restamp_audit_schema_version_invalid` / `scaffold_rejection_schema_version_invalid` / `manifest_schema_version_invalid` (NOT silent-treat-as-v0; that v2.1+ reader policy is a forward-compat trap at v2.0). Single-reason design covers both failure modes because at single-maintainer scale both trigger identical recovery action ("delete the file and re-run"); v2.2 may reclaim the absent-vs-unknown distinction if telemetry shows confusion.
+    **Strict-policy files (3 v2.0 forensic surfaces: hard-reject on absent OR unknown)**: `restamp-history.jsonl`, `scaffold-rejection-<ts>.jsonl`, `core/fixtures/manifest.yml` (under `plugins/launchpad-tests/`). v2.0-written lines carry `schema_version: "1.0"` from line 1; readers hard-reject absent OR unknown via single reasons `restamp_audit_schema_version_invalid` / `scaffold_rejection_schema_version_invalid` / `manifest_schema_version_invalid` (NOT silent-treat-as-v0; that v2.1+ reader policy is a forward-compat trap at v2.0). Single-reason design covers both failure modes because at single-maintainer scale both trigger identical recovery action ("delete the file and re-run"); v2.2 may reclaim the absent-vs-unknown distinction if telemetry shows confusion.
 
-    **Lenient-policy files (2 v2.0 analytics surfaces — silent-skip-as-v0 acceptable)**: `.harness/observations/v2-pipeline-*.jsonl` (telemetry) + freshness report YAML frontmatter. Telemetry aggregator (`/lp-memory-report --v2-pipeline`) treats lines without `schema_version` as v0 with logged warning (matches the `--diff-from` cross-version-window semantics). Freshness report parser uses generic `freshness_drift_major` reason for verdict-level mismatch and is non-fatal at v2.0 (subsumed by the OPERATIONS §4 waiver mechanism for `verdicts:` entries). Telemetry+freshness are explicitly carved out from the strict-policy set because (a) they are non-load-bearing for security/forensic integrity (telemetry is opt-out via `telemetry: off`; freshness is advisory-with-waiver); (b) silent-skip preserves backward compat for the rare downstream user with stale `.harness/observations/` files from a v1.x project. v2.2 may unify both classes under strict-policy if telemetry shows the lenient policy was a footgun.
+    **Lenient-policy files (2 v2.0 analytics surfaces: silent-skip-as-v0 acceptable)**: `.harness/observations/v2-pipeline-*.jsonl` (telemetry) + freshness report YAML frontmatter. A reader of the telemetry files treats lines without `schema_version` as v0 with a logged warning. Freshness report parser uses generic `freshness_drift_major` reason for verdict-level mismatch and is non-fatal at v2.0 (subsumed by the OPERATIONS §4 waiver mechanism for `verdicts:` entries). Telemetry+freshness are explicitly carved out from the strict-policy set because (a) they are non-load-bearing for security/forensic integrity (telemetry is opt-out via `telemetry: off`; freshness is advisory-with-waiver); (b) silent-skip preserves backward compat for the rare downstream user with stale `.harness/observations/` files from a v1.x project. v2.2 may unify both classes under strict-policy if telemetry shows the lenient policy was a footgun.
 
   - **Audit log** (Layer 3 data-migration P1-B + Layer 5 adversarial P1-A3 + security-lens P3-S2 + data-migration P3-DM5-3 baseline injection-defense at v2.0): every successful re-stamp commit additionally writes an entry to `.harness/observations/restamp-history.jsonl` via the `forensic_writer.write_restamp_audit()` call (NEVER via shell `echo >>` — closes commit-msg-hook injection vector where `\n` or `\r\n` in `$COMMIT_SUBJECT` would otherwise produce forged JSONL rows). The lefthook `commit-msg` hook MUST: (a) `json.dumps(payload, sort_keys=True, separators=(",",":"), ensure_ascii=True)` the entry — eliminates newline injection; (b) reject commit subjects containing `\n` or `\r` BEFORE JSON encoding with hook failure (better to block the commit than lose the affirmation entry); (c) write under `fcntl.flock(LOCK_EX)` on `.harness/observations/.restamp-audit.lock` (separate from telemetry lock to avoid DoS coupling); (d) file mode `0o600` via explicit `os.fchmod()`. Entry shape: `{schema_version: "1.0", commit, file, prior_sha, new_sha, author, timestamp, pid, pid_start_time}` — `schema_version` field ships at v2.0 (registered in HANDSHAKE §10 lifecycle bump list per Layer 5 P2-SD5-1) to avoid v2.0→v2.1 forward-compat trap; `pid`+`pid_start_time` provide minimal forensic identity (full chain-hashing deferred to BL-215). v2.1 readers MUST treat absent `schema_version` lines as v0 with logged warning. Provides structured query for "when was HANDSHAKE last semantically changed vs. just re-stamped?" months later.
   - Without this affirmation chain (subject + trailer + lineage match + audit log entry), the re-stamp is rejected — forcing the maintainer to either (a) write the affirmation explicitly with a real prior-SHA or (b) actually update the contracts.
@@ -341,7 +341,7 @@ verdicts:
 waivers:
   - path: plugins/launchpad/scaffolders/eleventy-pattern.md
     reason: Eleventy 3.x cold-rerun shows minor flag rename; non-breaking
-    signed_by: lords.seltzer.0b@icloud.com
+    signed_by: <maintainer email>
 ---
 
 # Freshness report — v2.0.0 ship cycle
@@ -395,7 +395,7 @@ Any verdict `major` (no waiver) or age > tier window blocks tagging until refres
 
 ### Security-events log spec — see HANDSHAKE §3
 
-The `.harness/observations/security-events.jsonl` write protocol (file mode 0o600, separate `.security-events.lock`, atomic single-write ≤4096 bytes, fsync+F_FULLFSYNC, `prev_entry_sha256` chain, closed event enum, NEVER pruned at v2.0) is fully specified in HANDSHAKE §3 "Security event log spec" subsection. Owned by `forensic_writer.write_security_event()`. v2.0 ships the chain field; v2.1 BL-220 adds the `lp-memory-report --security-events --verify-chain` consumer + 1MB rollover with 10-bak retention if growth becomes operationally painful.
+The `.harness/observations/security-events.jsonl` write protocol (file mode 0o600, separate `.security-events.lock`, atomic single-write ≤4096 bytes, fsync+F_FULLFSYNC, `prev_entry_sha256` chain, closed event enum, NEVER pruned at v2.0) is fully specified in HANDSHAKE §3 "Security event log spec" subsection. Owned by `forensic_writer.write_security_event()`. v2.0 ships the chain field. No verify-chain command and no rollover ship; the file is read directly, and a maintainer checks the chain by recomputing it.
 
 ### Four v2.0 health signals
 
@@ -406,18 +406,9 @@ The `.harness/observations/security-events.jsonl` write protocol (file mode 0o60
 
 These are aspirational targets — they are NOT v2.0.0 ship gates (we have no production data pre-ship). They are post-ship signals that, if missed, drive v2.1's priorities.
 
-### Aggregator command
+### Reading the signals
 
-`/lp-memory-report` (existing command) gets a v2-pipeline summary mode:
-
-```
-/lp-memory-report --v2-pipeline                    # default 30-day window
-/lp-memory-report --v2-pipeline --since 2026-04-01 # arbitrary start date (Layer 2 F-20)
-/lp-memory-report --v2-pipeline --diff-from <prior-report-path>  # delta from prior run
-/lp-memory-report --v2-pipeline --retention-days <N>  # change retention
-```
-
-Reads `.harness/observations/v2-pipeline-*.jsonl` files in the project, aggregates the four signals over a configurable window (default: last 30 days), prints a report. **No external upload.** The `--diff-from` flag (Layer 2 F-20) supports day-30 / day-60 / day-90 check-ins (per BACKLOG entries BL-200/201/202) by surfacing trend (improving vs declining) instead of absolute totals over a sliding window.
+No aggregator command ships. The four signals are computed by reading `.harness/observations/v2-pipeline-*.jsonl` directly (one JSON object per line). **No external upload.**
 
 ### Qualitative interpretation rule (Layer 2 F-09 + F-12)
 
@@ -487,32 +478,27 @@ Concrete numbers come from `scaffold-receipt.json.tier1_governance_summary` (Lay
 
 ### Tier 1 reveal panel (brownfield)
 
-When `/lp-define` runs in an existing repo (first install or re-run after a code change):
+When `/lp-define` runs in an existing repo (first install or re-run after a code change), each line is rendered from what exists on disk after the run (no `scaffold-receipt.json` chain-of-custody). A gate whose files are absent, including when the user declined the infrastructure prompt, is reported as such; the panel never prints "verified", "installed" or "all gates green" for it:
 
 ```
-✓ Tier 1 governance verified — all gates green:
+Tier 1 governance after this run:
 
-  • REPOSITORY_STRUCTURE.md — N paths whitelisted (M new this run)
-    → structure-drift detector blocks misplaced files before merge
-  • lefthook pre-commit hooks — installed/verified: secret-scan,
-    structure-drift, typecheck, lint
-    → catches secrets and broken types at commit time, not in CI
-  • .launchpad/config.yml — N slash commands wired
-    → consistent automation semantics across sessions
-  • .harness/ — N observations, M todos (last run: <timestamp>)
-    → continuity across sessions; review agents read past learnings
-  • docs/architecture/ — 8 architecture docs refreshed against
-    your current code
-    → re-renders pick up changes since last /lp-define run
+  • REPOSITORY_STRUCTURE.md: N paths whitelisted (M new this run);
+    enforced: <yes, by scripts/maintenance/check-repo-structure.sh | no, the
+    structure check is not installed>
+  • lefthook pre-commit hooks: <configured in lefthook.yml and active in
+    .git/hooks | configured, not active until `lefthook install` runs |
+    not installed>
+  • .launchpad/config.yml: N slash commands wired; K of test,
+    typecheck, lint and build set (empty lists are skipped)
+  • .harness/: N observations, M todos | not created
+  • docs/architecture/: N architecture docs written or refreshed this run
 
 Telemetry: local-only (.harness/observations/v2-pipeline-*.jsonl).
 Opt out via .launchpad/config.yml: telemetry: off.
-
-Run /help to see your slash commands, or /lp-build when you're
-ready to ship a feature.
 ```
 
-Brownfield panel sources from filesystem-only detection (no `scaffold-receipt.json` chain-of-custody). The "installed" vs "verified" wording per item distinguishes first-run from subsequent-run.
+When any gate reads "not installed" or "not created", the panel adds one line naming how to add it (`/lp-define` again, accepting the infrastructure prompt, or `/lp-bootstrap`), and it suggests `/lp-build` only when the hooks are active. `commands/lp-define.md` Step 3 carries the same text.
 
 ### Telemetry-disabled variant
 
@@ -533,7 +519,7 @@ Both plans share these gates. Either plan failing a gate blocks v2.0.0 ship.
 5. **Sanitization gate**: a malicious project description (containing `<script>`, fenced code blocks, URLs, `>>>` prompts, fullwidth-Unicode `＜＞`, RTL-override characters, zero-width joiners) reaches `/lp-define` only as filtered `rationale_summary` bullets — never as raw text in any architecture doc.
 6. **Path-traversal gate**: a layer with `path: "../../etc/passwd"` is rejected at write-time (pick-stack) AND at read-time (orchestration). Defense in depth.
 7. **Brownfield gate**: a brownfield cwd causes `/lp-brainstorm` to suggest `/lp-define`, AND `/lp-pick-stack` to refuse before asking questions, AND `/lp-scaffold-stack` to refuse if invoked anyway. Test verifies all three paths.
-8. **Tier 1 reveal gate**: after a successful greenfield pipeline, the Tier 1 panel renders with all 5 enumerated governance items, each linking to the relevant file. Brownfield equivalent verifies the verified-mode panel.
+8. **Tier 1 reveal gate**: after a successful greenfield pipeline, the Tier 1 panel renders with all 5 enumerated governance items, each linking to the relevant file. Brownfield equivalent renders every line from disk and reports absent gates as not installed.
 9. **Telemetry baseline gate**: the joint Phase 7 integration test parses every JSONL line written under opt-in mode, validates required fields present (`command`, `timestamp`, `outcome`, `time_seconds`), validates `outcome` ∈ enum from §5, and asserts no `description`/`free_text`/`q1_text`/raw-prompt fields leaked. Existence-only checks are insufficient. Opt-out (`telemetry: off`) writes nothing.
 10. **Nonce concurrency gate**: two `/lp-scaffold-stack` invocations consuming the same `scaffold-decision.json` raced from separate processes (`multiprocessing.Process` × 2 with a barrier) result in exactly one success and one hard-reject (`reason: "nonce_seen"` OR `reason: "nonce_lock_contention"`). The flock acquisition + ledger append + fsync sequence MUST be atomic against the second invocation; test verifies via 100-iteration race loop.
 11. **Partial-scaffold cleanup gate** **[v2.0 STRIP-BACK per §0: runtime enforcement (closed enum + denylist + idempotency contract + execute-time path re-validation + sha256 self-hash + `.recovery.lock` + at-most-one-rerun + closed `command` set + `forensic_writer.write_recovery_partial()` indirection) is DEFERRED to v2.2 per BL-231+BL-223. v2.0 SHIPS: writer emits the structured `recovery_commands` array as forward-compat hint; v2.0 readers (humans) consume the prose `recommended_recovery_action` + `see_recovery_doc` URL; the gate test verifies array SHAPE only, not runtime enforcement. The Layer 5 contract prose below is preserved as audit trail; v2.0 implementers read only the SHAPE requirements.]** (Layer 2 P1-4 + Layer 3 architecture P2-3 renamed from "Partial-failure rollback gate" — Layer 3 architecture P2-3 reserved "rollback" terminology for §7's release-level meaning; this gate verifies NO auto-rollback at runtime): if `/lp-scaffold-stack` materializes layer 0 successfully but layer 1 fails (simulated by injecting a `safe_run` error on the second `npm create` call), the pipeline exits non-zero, the nonce is NOT recorded as consumed (per HANDSHAKE §4 rule 10 — append happens AFTER successful receipt fsync), so re-run with the same `scaffold-decision.json` succeeds after the underlying cause is fixed, materialized layer 0's filesystem state REMAINS (no auto-cleanup; user-driven), and `.launchpad/scaffold-failed-<ts>.json` records the partial state with this exact shape (Layer 3 security-lens P1-S4 + architecture P2-2 + deployment P2-E split into structured + prose; eliminates `xargs rm` shell-injection vector):

@@ -58,7 +58,7 @@ The first four layers form a forward pipeline. Layer 5 (Quality) creates a tight
 | ----------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | 1. **Scaffold**   | Runtime directories, agent configuration, stack-adapted commands, structure drift detection   | `.harness/`, `.launchpad/agents.yml`, `.launchpad/config.yml`, `.launchpad/audit.log`    |
 | 2. **Definition** | Brainstorming, product definition, design system, architecture docs, section shaping          | `docs/architecture/`, `docs/tasks/sections/`, `docs/brainstorms/`, `SECTION_REGISTRY.md` |
-| 3. **Planning**   | Design workflow, implementation planning, plan hardening, human approval gate                 | Plan files, `.harness/design-artifacts/`, hardening notes                                |
+| 3. **Planning**   | Design workflow (copy loaded and reviewed inside it), planning, hardening, human approval     | Plan files, `.harness/design-artifacts/`, hardening notes                                |
 | 4. **Execution**  | Autonomous build, multi-agent review, finding resolution, browser testing, shipping, learning | Feature branches, PRs, `.harness/todos/`, `docs/solutions/`                              |
 | 5. **Quality**    | Confidence scoring, false-positive suppression, plan hardening agents, merge prevention       | `.harness/review-summary.md`, `.harness/observations/`                                   |
 | 6. **Learning**   | 5-agent research pipeline, compound-docs taxonomy, solution documentation                     | `docs/solutions/`, `progress.txt`, `CLAUDE.md`                                           |
@@ -66,6 +66,8 @@ The first four layers form a forward pipeline. Layer 5 (Quality) creates a tight
 For the command-level detail of each layer, see [How It Works → The four meta-orchestrators](HOW_IT_WORKS.md#the-four-meta-orchestrators).
 
 **Kernel posture extends to consumers (v2.1.2+)**: prior to v2.1.2, the lefthook gates that protect Layer 1 ran only against LaunchPad's own commits, an inward-facing posture. At v2.1.2 the same gate philosophy propagates outward: stack adapters can contribute pre-commit/pre-push gates that scaffold into consumer repositories, so a `/lp-define`-generated project inherits the harness's "fail loud, fix at commit time" stance instead of waiting for CI to catch what the kernel could have caught locally. See [CI_CD.md → Consumer Python gates](../architecture/CI_CD.md#consumer-python-gates) for the gate inventory and per-stack opt-out paths.
+
+**What ships (v2.8.0)**: the installed plugin carries only what runs in a user's repository. Its test suites live beside it in `plugins/launchpad-tests/` and are never installed. A step that only fed another step lives inside that step: copy loading and copy review are part of `/lp-plan`'s design workflow (Steps 2a and 2c), not separate commands. Commands that sent a user's files to services the user had not chosen, or duplicated what the host already does, were removed: the walkthrough-video command with its two upload skills, and the session memory report.
 
 ---
 
@@ -106,7 +108,7 @@ Each loop iteration (`loop.sh` inside `/lp-inf`) runs in a **fresh AI context**.
 
 ### 3. Confidence scoring, not false-positive avalanches
 
-`/lp-review` dispatches 7+ review agents in parallel. Raw output would bury real issues under generic advice. Instead, every finding is scored (0.00–1.00) with boosters for multi-agent agreement and security concerns, and suppressed below a 0.60 threshold, with an audit trail. A P1 floor ensures critical findings are never auto-suppressed.
+`/lp-review` dispatches 7+ review agents in parallel. Raw output would bury real issues under generic advice. Instead, every finding is scored (0.00–1.00) with boosters for multi-agent agreement and security concerns, and suppressed below a 0.60 threshold, with an audit trail. A P1 floor ensures critical findings are never auto-suppressed. A report also says what did not run: `/lp-review` names its diff base and says when there is nothing to review rather than calling an empty scope clean, and `/lp-define`'s closing panel reports each governance gate from what is on disk, so a skipped gate never reads as a passed one.
 
 ### 4. Multi-layer merge prevention
 
@@ -117,6 +119,8 @@ The pipeline never merges a pull request. Three layers enforce this, and the hoo
 3. **GitHub branch protection**: server-side rules requiring approvals.
 
 Autonomous execution is further gated by `.launchpad/autonomous-ack.md` (D8, must exist in the repo before `/lp-build` runs) and a content-hash audit (D3) that records every invocation in `.launchpad/audit.log`.
+
+The compound loop runs its agent CLI in that CLI's own auto mode by default (v2.8.0), not with every permission check skipped. Nobody sits at the prompt during an unattended run, so the CLI's classifier is the one check left on each action; it lowers risk without being a sandbox, and a run it blocks ends with work undone rather than with damage done. Skipping every check (`"permissionMode": "bypass"`) stays possible, as a deliberate choice made per repository in `scripts/compound/config.json`, because the cost of a destructive mistake falls on that repository and only its owner can weigh it.
 
 ### 5. Compound learning
 
