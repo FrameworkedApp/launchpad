@@ -10,7 +10,7 @@ Nothing. Frameworked operates no service that the plugin contacts. The plugin ha
 
 ## What stays on your machine
 
-Everything LaunchPad writes stays on your computer, in the repository you run it in, or in a cache folder in your home directory:
+LaunchPad stores everything it writes on your computer, in the repository you run it in, or in a cache folder in your home directory. LaunchPad itself sends none of it to Frameworked. The agent you run and the services under [Third parties](#third-parties) receive the content they read or are given, as that section describes. What LaunchPad stores:
 
 - The docs, configuration, plans, reports and review findings it writes into the repository.
 - Local telemetry: JSON Lines files under `.harness/observations/` that record which pipeline steps ran. They are never sent anywhere.
@@ -29,7 +29,7 @@ LaunchPad contacts outside services only when you run a command that needs them,
 - Cloudflare, Vercel and Netlify, to check deploy tokens and projects (`/lp-preflight`).
 - GitHub, through your own `git` and `gh` login: pushing branches, opening pull requests and posting comments, reading pull request and issue details, listing the names of your repository's Actions secrets, and cloning public templates.
 - The LLM provider whose key you set (Vercel AI Gateway or another endpoint you name, Anthropic, OpenAI or OpenRouter), which receives the text of the report the compound loop analyzes.
-- The provider of the agent CLI you run, such as Claude Code, Codex or Gemini CLI, which receives your prompts and the repository content the agent reads, under that provider's terms.
+- The provider of the agent you run LaunchPad in and of the agent CLI the compound loop runs, such as Claude Code, Codex or Gemini CLI, which receives your prompts and the repository content the agent reads, under that provider's terms. The compound loop's learning step puts `docs/architecture/PRD.md` and `.launchpad/scaffold-receipt.json` into its prompt when they exist.
 
 ## Retention
 
