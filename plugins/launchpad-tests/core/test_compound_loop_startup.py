@@ -3,8 +3,11 @@
 A failure on the first iteration means the CLI could not run in the chosen
 permission mode (an older CLI, or a model or account without auto mode).
 Retrying the same command up to maxIterations only repeats the failure, so the
-loop stops with the tool's output and a hint. Once an iteration has run, a
-failed iteration is reported and the loop continues, as before.
+loop stops with the tool's output and a hint. In auto mode the hint is to
+update the CLI only when its output shows it rejected the auto-mode flag, and
+to check the CLI's sign-in and connection otherwise; it never suggests bypass.
+Once an iteration has run, a failed iteration is reported and the loop
+continues, as before.
 
 The tests render lib.sh and loop.sh from their templates into a temporary
 `scripts/compound/`, with a prd.json and a prompt file, and put a stub
@@ -52,6 +55,7 @@ n=$((n + 1))
 echo "$n" > "$STUB_COUNT"
 case "$STUB_PLAN" in
   fail-all) echo "error: unknown option '--permission-mode'"; exit 3 ;;
+  fail-auth) echo "Invalid API key. Please run /login"; exit 1 ;;
   fail-later) if [ "$n" -ge 2 ]; then echo "iteration failed"; exit 4; fi ;;
   complete) echo "<promise>COMPLETE</promise>"; exit 0 ;;
 esac
@@ -101,8 +105,20 @@ def test_a_cli_that_fails_on_the_first_iteration_stops_the_loop(tmp_path: Path) 
     assert result.returncode == 3
     assert "error: unknown option '--permission-mode'" in result.stderr
     assert "claude exited with status 3 on the first iteration (permission mode: auto)" in result.stderr
-    assert '"permissionMode": "bypass"' in result.stderr
+    assert "did not accept auto mode. Update it" in result.stderr
+    assert "bypass" not in result.stderr.split("Its output is above.")[1]
     assert "Iteration 2 of 2" not in result.stdout
+
+
+def test_any_other_first_failure_in_auto_names_no_update_or_bypass(tmp_path: Path) -> None:
+    result, runs = _loop(tmp_path, "fail-auth")
+    assert runs == 1
+    assert result.returncode == 1
+    assert "(permission mode: auto)" in result.stderr
+    hint = result.stderr.split("Its output is above.")[1]
+    assert "is signed in and can reach its service" in hint
+    assert "Update it" not in hint
+    assert "bypass" not in hint
 
 
 def test_bypass_mode_failure_names_no_bypass_hint(tmp_path: Path) -> None:
