@@ -4,7 +4,9 @@ A failure on the first iteration means the CLI could not run in the chosen
 permission mode (an older CLI, or a model or account without auto mode).
 Retrying the same command up to maxIterations only repeats the failure, so the
 loop stops with the tool's output and a hint. In auto mode the hint is to
-update the CLI only when its output shows it rejected the auto-mode flag, and
+update the CLI only when one output line is a parser error that rejects the
+auto-mode flag (it reports an unknown, unrecognized, unexpected or invalid
+option or argument and names the flag), and
 to check the CLI's sign-in and connection otherwise; it never suggests bypass.
 Once an iteration has run, a failed iteration is reported and the loop
 continues, as before.
@@ -56,6 +58,8 @@ echo "$n" > "$STUB_COUNT"
 case "$STUB_PLAN" in
   fail-all) echo "error: unknown option '--permission-mode'"; exit 3 ;;
   fail-auth) echo "Invalid API key. Please run /login"; exit 1 ;;
+  fail-auth-flag) echo "claude --permission-mode auto: Invalid API key. Please run /login"; echo "note: unrecognized model setting"; exit 1 ;;
+  fail-codex-flag) echo "error: unexpected argument '--approve-for-me' found"; exit 2 ;;
   fail-later) if [ "$n" -ge 2 ]; then echo "iteration failed"; exit 4; fi ;;
   complete) echo "<promise>COMPLETE</promise>"; exit 0 ;;
 esac
@@ -110,8 +114,19 @@ def test_a_cli_that_fails_on_the_first_iteration_stops_the_loop(tmp_path: Path) 
     assert "Iteration 2 of 2" not in result.stdout
 
 
-def test_any_other_first_failure_in_auto_names_no_update_or_bypass(tmp_path: Path) -> None:
-    result, runs = _loop(tmp_path, "fail-auth")
+def test_a_rejected_codex_flag_also_gets_the_update_hint(tmp_path: Path) -> None:
+    result, runs = _loop(tmp_path, "fail-codex-flag")
+    assert runs == 1
+    assert result.returncode == 2
+    hint = result.stderr.split("Its output is above.")[1]
+    assert "did not accept auto mode. Update it" in hint
+    assert "bypass" not in hint
+
+
+@pytest.mark.parametrize("plan", ["fail-auth", "fail-auth-flag"])
+def test_any_other_first_failure_in_auto_names_no_update_or_bypass(tmp_path: Path, plan: str) -> None:
+    """A login error gets the sign-in hint, even when its output names the flag."""
+    result, runs = _loop(tmp_path, plan)
     assert runs == 1
     assert result.returncode == 1
     assert "(permission mode: auto)" in result.stderr

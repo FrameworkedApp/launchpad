@@ -93,12 +93,17 @@ for i in $(seq 1 $MAX_ITERATIONS); do
     if [ "$i" -eq 1 ]; then
       echo "" >&2
       echo "ERROR: $TOOL exited with status $AI_STATUS on the first iteration (permission mode: $PERMISSION_MODE). Its output is above." >&2
-      # In auto mode, suggest an update only when the CLI's output shows it
-      # rejected the auto-mode flag; any other failure (a login, the network,
-      # a run that stopped partway) gets the check-the-CLI hint. Never suggest
-      # bypass here: it is an explicit opt-in, not a fix for a failed run.
+      # In auto mode, suggest an update only when the CLI's argument parser
+      # rejected the auto-mode flag: one output line that reports an unknown,
+      # unrecognized, unexpected or invalid option or argument and names that
+      # flag. Any other failure (a login, the network, a run that stopped
+      # partway) gets the check-the-CLI hint. Never suggest bypass here: it is
+      # an explicit opt-in, not a fix for a failed run. No grep -q in the pipe,
+      # so pipefail cannot turn a match into a failure.
       if [ "$PERMISSION_MODE" = "auto" ]; then
-        if printf '%s\n' "$OUTPUT" | grep -qiE -e "unknown option|unrecognized|unexpected argument|--permission-mode|--approve-for-me"; then
+        if printf '%s\n' "$OUTPUT" \
+          | grep -iE -e "(unknown|unrecognized|unexpected|invalid) (option|argument|value)" \
+          | grep -E -e "--permission-mode|--approve-for-me" >/dev/null; then
           echo "The $TOOL CLI did not accept auto mode. Update it to a version that supports auto mode, then run the loop again." >&2
         else
           echo "Check that the $TOOL CLI runs, is signed in and can reach its service, then run the loop again." >&2
