@@ -159,6 +159,8 @@ Total timeout: 35 min. On timeout: surface partial state; abort commit.
 
 ### Triage and resolution
 
+First, IF `.harness/review-summary.md` has a `## Nothing to review` section, a pass found nothing in scope and no review ran: log "Review not run: nothing in scope." Do not run triage, and do not report the passes as completed or as passed. Continue to Step 3.
+
 3. IF `.harness/todos/` empty: log "Dual-pass review passed — zero findings." Continue to Step 3.
 4. IF findings present: run `/lp-triage` interactively.
 5. IF any `fix`-marked: run `/lp-resolve-todo-parallel`.

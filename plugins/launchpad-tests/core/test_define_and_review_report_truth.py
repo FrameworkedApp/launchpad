@@ -5,8 +5,11 @@
 - /lp-define's brownfield panel reports each gate from disk and never claims
   "all gates green" when the hooks were not installed.
 - /lp-review with no `origin/main` reviews the branch against a local default
-  branch when HEAD is ahead of it, and says plainly when there is nothing to
-  review instead of reporting a clean review of an empty scope.
+  branch when HEAD is ahead of it, together with the staged, unstaged and
+  untracked changes, and says plainly when there is nothing to review instead
+  of reporting a clean review of an empty scope. An empty scope also clears
+  the previous run's todos and summary, and /lp-commit and /lp-ship treat it
+  as "no review ran".
 """
 
 from __future__ import annotations
@@ -139,9 +142,41 @@ def test_local_base_review_runs_database_detection() -> None:
     at = step_1.index("db_change_detector.py")
     detector = step_1[at - 400 : at]
     assert "Step 1.A not triggered" not in detector
-    assert "local-base mode with `$LOCAL_BASE_REF` in\n  place of `origin/main`" in detector
+    assert "Step 1.A's local-base mode lists its own files there" in detector
     case_2 = _section(text, "**Case 2:", "**Both cases share")
-    assert "run Step 1 (database detection included)" in case_2
+    assert (
+        "{ git diff --name-only -z <review_base_sha> && git ls-files --others --exclude-standard -z; }"
+        " | python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/db_change_detector.py\" --null --repo-root ."
+    ) in case_2
+    assert "with Step 1's handling of the result (fail-open\n    included)" in case_2
+
+
+def test_local_base_review_includes_uncommitted_changes(tmp_path: Path) -> None:
+    """/lp-commit stages before it reviews, so the staged changes must be in scope."""
+    repo = _repo(tmp_path, "main")
+    _branch_with_commit(repo)
+    (repo / "staged.txt").write_text("s\n", encoding="utf-8")
+    _git(repo, "add", "staged.txt")
+    (repo / "a.txt").write_text("a changed\n", encoding="utf-8")
+    (repo / "untracked.txt").write_text("u\n", encoding="utf-8")
+    text = _read("lp-review.md")
+    case_2 = _section(text, "**Case 2:", "**Both cases share")
+    assert "`review_base_sha = git merge-base <LOCAL_BASE_REF> HEAD`" in case_2
+    assert "Scope: `git diff --name-only <review_base_sha>`" in case_2
+    assert "`git ls-files --others --exclude-standard` (untracked files)" in case_2
+    assert "Diff for the agents: `git diff <review_base_sha>`" in case_2
+    assert "uncommitted changes are not reviewed" not in text
+    script = (
+        _detection_snippet()
+        + '\nbase=$(git merge-base "$LOCAL_BASE_REF" HEAD)'
+        + '\n{ git diff --name-only "$base" && git ls-files --others --exclude-standard; } | sort\n'
+    )
+    result = subprocess.run(
+        ["bash", "-c", script], cwd=repo, capture_output=True, text=True, env=_env(), check=True
+    )
+    assert result.stdout.split() == ["a.txt", "b.txt", "staged.txt", "untracked.txt"]
+    step2 = _section(text, "## Step 2: Pre-dispatch Secret Scan", "## Step 3:")
+    assert "of `git diff <review_base_sha>` and the full content of each untracked" in step2
 
 
 def _detection_snippet() -> str:
@@ -252,7 +287,6 @@ def test_a_tag_named_like_the_default_branch_does_not_replace_it(tmp_path: Path)
     assert result.stdout == "main|refs/heads/main|b.txt\n"
     text = _read("lp-review.md")
     case_2 = _section(text, "**Case 2:", "**Both cases share")
-    assert "with `$LOCAL_BASE_REF` in place of\n  `origin/main` everywhere" in case_2
     assert "`review_base_sha = git merge-base <LOCAL_BASE_REF> HEAD`" in case_2
     assert "`$LOCAL_BASE` in place of" not in text
 
@@ -264,5 +298,20 @@ def test_empty_scope_is_reported_as_nothing_to_review() -> None:
     assert "review_scope_mode = local-base" in case2
     assert "Nothing to review:" in case2
     assert "Never\n  report an empty scope as a clean review." in case2
+    assert "write no todos and no\n  review summary" not in case2
+    assert "(`rm -f .harness/todos/*.md`)" in case2
+    assert "with a `## Nothing to review` section" in case2
+    assert "`## --no-context (blind): nothing to review`" in case2
     step2 = _section(text, "## Step 2: Pre-dispatch Secret Scan", "## Step 3:")
     assert "**Local-base mode** (`LOCAL_BASE` set)" in step2
+
+
+@pytest.mark.parametrize("command", ["lp-commit.md", "lp-ship.md"])
+def test_callers_treat_nothing_to_review_as_no_review(command: str) -> None:
+    """A stale summary or empty todos must not read as two completed passes."""
+    text = _read(command)
+    assert "has a `## Nothing to review` section" in text
+    assert 'Review not run: nothing in scope' in text
+    assert "never report the passes as completed or as passed" in text.replace(
+        "do not report the passes", "never report the passes"
+    )

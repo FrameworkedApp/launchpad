@@ -114,6 +114,8 @@ After Step 4 quality gates pass, run BOTH `/lp-review` passes sequentially. MAND
 
 Both passes write to `.harness/todos/`; `.harness/review-summary.md` is overwritten by specialist and appended-to by blind.
 
+If `.harness/review-summary.md` has a `## Nothing to review` section, a pass found nothing in scope and no review ran. Skip the auto-fix loop, report "Review not run: nothing in scope" in the ship summary, and never report the passes as completed or as passed.
+
 ### Auto-fix loop (max 3 rounds)
 
 Initialize: `PREV_RESOLVER_SHA=""` (no resolver commit yet at round 1 entry).

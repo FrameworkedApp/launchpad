@@ -45,8 +45,7 @@ git diff --name-only origin/main...HEAD
 - Record `review_scope_mode = normal`, `review_diff_base = origin/main`, `review_head_identity = git rev-parse HEAD`, and `review_base_sha = git merge-base origin/main HEAD`
 - Set `review_commit_range = <review_base_sha>..HEAD` and record `review_commit_log` from `git log --format=fuller "$review_base_sha"..HEAD`; this exact merge-base-derived range matches the three-dot diff and is authoritative for claims auditing
 
-- In normal mode, and in Step 1.A's local-base mode with `$LOCAL_BASE_REF` in
-  place of `origin/main`, run
+- In normal mode (Step 1.A's local-base mode lists its own files there), run
   `set -o pipefail; git diff --name-only -z origin/main...HEAD | python3 "${CLAUDE_PLUGIN_ROOT}/scripts/db_change_detector.py" --null --repo-root .`.
   Store the JSON as `db_review`; set `db_changes = db_review.db_changes`.
   If the pipeline exits non-zero or its output does not parse as detector
@@ -106,17 +105,29 @@ only for the banner.
 
 **Case 2: `HAS_HEAD == yes` AND `HAS_REMOTE == no` (existing-history, no remote base):**
 
-- **Local default branch first.** If `LOCAL_BASE` is set, review the
-  committed branch against it: run Step 1 (database detection included) and
-  Step 2's normal mode exactly as written, with `$LOCAL_BASE_REF` in place of
-  `origin/main` everywhere, and
-  skip the rest of this case and the shared handling below. Banner:
-  `[local-base] reviewing <N> files vs local <LOCAL_BASE> (origin/main absent)`,
-  plus `; uncommitted changes are not reviewed` when `git status --porcelain`
-  prints anything. Set `review_scope_mode = local-base`,
-  `review_diff_base = <LOCAL_BASE_REF>`, `review_head_identity = git rev-parse HEAD`,
-  `review_base_sha = git merge-base <LOCAL_BASE_REF> HEAD`, and
-  `review_commit_range = <review_base_sha>..HEAD`.
+- **Local default branch first.** If `LOCAL_BASE` is set, review everything
+  the branch would add to it: its commits plus the staged, unstaged and
+  untracked changes, so a caller that stages before it reviews
+  (`/lp-commit`) has the staged changes reviewed. Set
+  `review_base_sha = git merge-base <LOCAL_BASE_REF> HEAD`, then:
+  - Scope: `git diff --name-only <review_base_sha>` (the working tree
+    against the merge base, which covers the branch's commits and the
+    staged and unstaged changes) plus
+    `git ls-files --others --exclude-standard` (untracked files).
+  - Diff for the agents: `git diff <review_base_sha>`, and each untracked
+    file as a new-file diff.
+  - Database detection, with Step 1's handling of the result (fail-open
+    included):
+    `set -o pipefail; { git diff --name-only -z <review_base_sha> && git ls-files --others --exclude-standard -z; } | python3 "${CLAUDE_PLUGIN_ROOT}/scripts/db_change_detector.py" --null --repo-root .`.
+  - Secret scan: Step 2's local-base mode.
+  - Banner: `[local-base] reviewing <N> files vs local <LOCAL_BASE>, uncommitted changes included (origin/main absent)`.
+  - Set `review_scope_mode = local-base`,
+    `review_diff_base = <review_base_sha>`, `review_head_identity` to
+    `working-tree` when `git status --porcelain` prints anything and to
+    `git rev-parse HEAD` otherwise,
+    `review_commit_range = <review_base_sha>..HEAD`, and `review_commit_log`
+    from `git log --format=fuller <review_base_sha>..HEAD`.
+  - Skip the rest of this case and the shared handling below.
 - Otherwise, scope = union of three sources:
   - `git diff --name-only HEAD` (unstaged modifications to tracked files — the case Codex P1-B flagged as missing)
   - `git diff --cached --name-only` (staged tracked files)
@@ -126,8 +137,13 @@ only for the banner.
 - Set `review_scope_mode = no-remote-base`, `review_diff_base = HEAD`, `review_head_identity = working-tree`, `review_base_sha = git rev-parse HEAD`, `review_commit_range = working-tree-vs-HEAD`, and `review_commit_log = empty` because this fallback reviews the current staged, unstaged, and untracked bytes rather than the committed HEAD snapshot
 - **Nothing to review:** if that union is empty, print
   `Nothing to review: origin/main is absent, HEAD has no commits beyond a local main or master, and there are no staged, unstaged or untracked changes.`
-  and stop before Step 1.5. Dispatch no agents and write no todos and no
-  review summary; in headless mode return that line as the result. Never
+  and stop before Step 1.5. Dispatch no agents. Record the outcome so no
+  caller reads an earlier run's results as this one's: in default mode,
+  empty `.harness/todos/` (`rm -f .harness/todos/*.md`) and overwrite
+  `.harness/review-summary.md` with a `## Nothing to review` section that
+  holds that line; with `--no-context`, append a
+  `## --no-context (blind): nothing to review` section that holds it. In
+  headless mode return that line as the result. Never
   report an empty scope as a clean review.
 
 **Both cases share the post-scoping handling:**
@@ -167,8 +183,11 @@ fallback fired (`HAS_HEAD == no` OR `HAS_REMOTE == no`), the
 command that triggered the fallback in the first place. The flow MUST
 branch:
 
-- **Local-base mode** (`LOCAL_BASE` set): normal mode below, with
-  `$LOCAL_BASE_REF` in place of `origin/main`.
+- **Local-base mode** (`LOCAL_BASE` set): read the patterns from
+  `.launchpad/secret-patterns.txt`, then scan the added lines (`+` prefix)
+  of `git diff <review_base_sha>` and the full content of each untracked
+  file in Step 1.A's scope. IF matches found: **HALT** and warn the user
+  with the specific file:line and matched pattern.
 - **Pre-first-commit mode** (`HAS_HEAD == no` OR `HAS_REMOTE == no`, with
   `LOCAL_BASE` empty):
   Read patterns from `.launchpad/secret-patterns.txt`. For each file in
