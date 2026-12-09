@@ -33,12 +33,18 @@ BRANCH_PREFIX=$(jq -r '.branchPrefix // "compound/"' "$CONFIG_FILE")
 ANALYZE_COMMAND=$(jq -r '.analyzeCommand // ""' "$CONFIG_FILE")
 TOOL=$(jq -r '.tool // "claude"' "$CONFIG_FILE")
 
-# LaunchPad supports Claude Code and Codex. Checked before the CLI lookup and
-# the permission mode, so a Gemini config stops with this message in any mode,
-# whether or not the gemini CLI is installed.
-if [ "$TOOL" = "gemini" ]; then
-  error "Gemini CLI is not supported. LaunchPad supports Claude Code and Codex: set \"tool\" to \"claude\" or \"codex\" in $CONFIG_FILE."
-fi
+# LaunchPad supports Claude Code and Codex, and nothing else. Checked before the
+# CLI lookup and the permission mode, so any other tool stops here with this
+# message in any mode, whether or not its CLI is installed.
+case "$TOOL" in
+  claude|codex) ;;
+  gemini)
+    error "Gemini CLI is not supported. LaunchPad supports Claude Code and Codex: set \"tool\" to \"claude\" or \"codex\" in $CONFIG_FILE."
+    ;;
+  *)
+    error "Unsupported tool \"$TOOL\". LaunchPad supports Claude Code and Codex: set \"tool\" to \"claude\" or \"codex\" in $CONFIG_FILE."
+    ;;
+esac
 
 # Validate AI tool CLI
 command -v "$TOOL" >/dev/null 2>&1 || error "$TOOL CLI not found. Install it or change tool in config.json"
