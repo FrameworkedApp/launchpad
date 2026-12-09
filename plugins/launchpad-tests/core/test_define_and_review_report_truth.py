@@ -338,10 +338,8 @@ def test_empty_scope_is_reported_as_nothing_to_review() -> None:
     assert "Never report an empty scope as a clean review." in flat
     assert "write no todos and no review summary" not in flat
     assert "**Empty-scope rule** (both Case 2 paths)" in flat
-    assert (
-        "`find .harness/todos .harness/observations -maxdepth 1 -type f -name '*.md' -delete 2>/dev/null || true`"
-        in flat
-    )
+    assert "`find .harness/todos -maxdepth 1 -type f -name '*.md' -delete 2>/dev/null || true`" in flat
+    assert "Leave `.harness/observations/` alone" in flat
     assert "rm -f .harness/todos/*.md" not in case2
     assert "with a `## Nothing to review` section" in flat
     assert "`## --no-context (blind): nothing to review`" in flat
@@ -372,3 +370,23 @@ def test_lp_build_does_not_mark_an_empty_scope_reviewed() -> None:
     text = _flat(_read("lp-build.md"))
     assert "`.harness/review-summary.md` exists without a `## Nothing to review` section" in text
     assert "no review ran. Do not set `reviewed`" in text
+
+
+def test_an_empty_scope_keeps_deferred_items(tmp_path: Path) -> None:
+    """The empty-scope cleanup removes old todos and never a `/lp-defer` item."""
+    flat = _flat(_read("lp-review.md"))
+    start = flat.index("(`find .harness/todos")
+    command = flat[start + 2 : flat.index("`", start + 2)]
+    assert command.startswith("find .harness/todos ")
+    todos = tmp_path / ".harness" / "todos"
+    observations = tmp_path / ".harness" / "observations"
+    todos.mkdir(parents=True)
+    observations.mkdir()
+    (todos / "001-old-finding.md").write_text("old\n", encoding="utf-8")
+    deferred = observations / "20261209-120000-deferred-item.md"
+    deferred.write_text("deferred\n", encoding="utf-8")
+    subprocess.run(["bash", "-c", command], cwd=tmp_path, check=True)
+    assert not (todos / "001-old-finding.md").exists()
+    assert deferred.read_text(encoding="utf-8") == "deferred\n"
+    step6 = _flat(_section(_read("lp-review.md"), "## Step 6: Write Outputs", "## Step 7"))
+    assert "leaves `.harness/observations/` alone" in step6

@@ -153,14 +153,17 @@ only for the banner.
 - **Empty-scope rule** (both Case 2 paths): print the line and stop before
   Step 1.5. Dispatch no agents. Record the outcome so no caller reads an
   earlier run's results as this one's: in default mode, delete the `.md`
-  files in `.harness/todos/` and `.harness/observations/`
-  (`find .harness/todos .harness/observations -maxdepth 1 -type f -name '*.md' -delete 2>/dev/null || true`,
+  files in `.harness/todos/`
+  (`find .harness/todos -maxdepth 1 -type f -name '*.md' -delete 2>/dev/null || true`,
   which does not fail when nothing matches and does not follow a
   symlinked folder) and overwrite `.harness/review-summary.md` with a
   `## Nothing to review` section that holds that line; with
   `--no-context`, append a `## --no-context (blind): nothing to review`
-  section that holds it. In headless mode return that line as the result.
-  Never report an empty scope as a clean review.
+  section that holds it. Leave `.harness/observations/` alone: it also
+  holds the deferred items `/lp-defer` writes, and a run that reviewed
+  nothing has no observations to replace them with. In headless mode
+  return that line as the result. Never report an empty scope as a clean
+  review.
 
 **Both cases share the post-scoping handling:**
 
@@ -414,7 +417,7 @@ Score each finding 0.00-1.00 using this rubric:
 | `.harness/observations/` (dir) | clear-and-write          | create-if-missing-else-append                                                  |
 | `.harness/review-summary.md`   | overwrite (v2.1.0)       | APPEND `## --no-context (blind) findings` section; create-fresh if file absent |
 
-An empty scope (Step 1.A, Case 2) writes only its `Nothing to review` outcome, as the empty-scope rule there says: default mode deletes the `.md` files in `.harness/todos/` and `.harness/observations/` and overwrites the summary with a `## Nothing to review` section; `--no-context` appends its own section.
+An empty scope (Step 1.A, Case 2) writes only its `Nothing to review` outcome, as the empty-scope rule there says: default mode deletes the `.md` files in `.harness/todos/`, leaves `.harness/observations/` alone (it also holds `/lp-defer`'s deferred items) and overwrites the summary with a `## Nothing to review` section; `--no-context` appends its own section.
 
 Single-file vs directory artifacts have different "append" semantics — intentional. The summary file uses APPEND-section because a single file with multiple sections is the natural shape; directories use create-if-missing-else-append because each finding is a separate file.
 
