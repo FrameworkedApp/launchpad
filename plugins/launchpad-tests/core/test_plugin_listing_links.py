@@ -1,50 +1,43 @@
 """The Claude Code manifest carries the plugin directory's listing links.
 
 The directory listing shows a documentation link, a support link and a
-privacy policy link from `.claude-plugin/plugin.json`. Each must be https, and
-the documentation and privacy links must point at files the plugin ships on
-`main`. The Codex manifest has no such fields and is left unchanged.
+privacy policy link from `.claude-plugin/plugin.json`. The documentation and
+privacy links point at the plugin README and `PRIVACY.md` on the `stable`
+branch, the one users install; this test checks each URL exactly and that the
+file it names exists in this checkout. The support link is the issue tracker.
+The Codex manifest carries none of these fields.
 """
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
-from urllib.parse import urlparse
 
 import pytest
 
 _PLUGIN = Path(__file__).resolve().parents[2] / "launchpad"
-_CLAUDE = _PLUGIN / ".claude-plugin" / "plugin.json"
-_BLOB = "https://github.com/FrameworkedApp/launchpad/blob/main/plugins/launchpad/"
+_REPO = "https://github.com/FrameworkedApp/launchpad"
+_STABLE = f"{_REPO}/blob/stable/plugins/launchpad/"
 
-_FIELDS = ("documentationUrl", "supportUrl", "privacyPolicyUrl")
-
-
-def _manifest() -> dict[str, object]:
-    return json.loads(_CLAUDE.read_text(encoding="utf-8"))
-
-
-@pytest.mark.parametrize("field", _FIELDS)
-def test_listing_link_is_https(field: str) -> None:
-    value = _manifest().get(field)
-    assert isinstance(value, str)
-    parsed = urlparse(value)
-    assert parsed.scheme == "https"
-    assert parsed.netloc == "github.com"
+_LINKS = [
+    ("documentationUrl", _STABLE + "README.md", "README.md"),
+    ("privacyPolicyUrl", _STABLE + "PRIVACY.md", "PRIVACY.md"),
+    ("supportUrl", f"{_REPO}/issues", None),
+]
 
 
-@pytest.mark.parametrize(
-    ("field", "shipped"),
-    [("documentationUrl", "README.md"), ("privacyPolicyUrl", "PRIVACY.md")],
-)
-def test_listing_link_points_at_a_shipped_file(field: str, shipped: str) -> None:
-    assert _manifest()[field] == _BLOB + shipped
-    assert (_PLUGIN / shipped).is_file()
+def _manifest(host: str) -> dict[str, object]:
+    path = _PLUGIN / host / "plugin.json"
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
-def test_support_link_is_the_issue_tracker() -> None:
-    assert (
-        _manifest()["supportUrl"]
-        == "https://github.com/FrameworkedApp/launchpad/issues"
-    )
+@pytest.mark.parametrize(("field", "url", "shipped"), _LINKS)
+def test_listing_link(field: str, url: str, shipped: str | None) -> None:
+    assert _manifest(".claude-plugin")[field] == url
+    if shipped is not None:
+        assert (_PLUGIN / shipped).is_file()
+
+
+def test_codex_manifest_has_no_listing_links() -> None:
+    codex = _manifest(".codex-plugin")
+    assert not {field for field, _, _ in _LINKS} & codex.keys()
