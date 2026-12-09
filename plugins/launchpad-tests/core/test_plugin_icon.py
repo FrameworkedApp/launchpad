@@ -23,11 +23,8 @@ def _png_size(data: bytes) -> tuple[int, int]:
     return width, height
 
 
-def test_icon_exists_at_the_default_path() -> None:
-    assert _ICON.is_file()
-
-
 def test_icon_is_a_square_png_within_the_listing_limits() -> None:
+    assert _ICON.is_file(), f"no listing icon at {_ICON}"
     data = _ICON.read_bytes()
     width, height = _png_size(data)
     assert width == height
