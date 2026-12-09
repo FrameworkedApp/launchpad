@@ -204,6 +204,8 @@ plugins/launchpad/                           # The LaunchPad plugin source
 ├── .claude-plugin/plugin.json               # Plugin manifest (name, version, marketplace metadata)
 ├── .claude-plugin/icon.png                  # Plugin directory listing icon (square PNG, 1024 px)
 ├── .codex-plugin/plugin.json                # Codex manifest (same identity, router skill path)
+├── README.md                                # Plugin README and listing text (the manifest's documentation link)
+├── PRIVACY.md                               # Privacy statement (the manifest's privacy policy link)
 ├── commands/                                # /lp-* slash command markdown definitions
 ├── agents/                                  # Sub-agents (research/, review/, resolve/, design/, skills/, document-review/)
 ├── skills/                                  # Plugin skills (lp-*/SKILL.md + references/ + evals/)

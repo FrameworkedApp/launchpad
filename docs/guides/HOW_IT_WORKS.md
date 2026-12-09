@@ -831,7 +831,7 @@ Other CI-relevant env vars live in the [Environment variables](#environment-vari
 
 ### Compound loop permission mode
 
-The compound loop runs the agent CLI named by `"tool"` (`claude` or `codex`) in `scripts/compound/config.json` without a person at the prompt. `"permissionMode"` in the same file decides how much that CLI may do on its own:
+The compound loop runs the agent CLI named by `"tool"` (`claude` or `codex`; any other value stops the loop with a message) in `scripts/compound/config.json` without a person at the prompt. `"permissionMode"` in the same file decides how much that CLI may do on its own:
 
 | `tool`   | `auto` (the default, also when the key is absent) | `bypass` (opt-in)                                       |
 | -------- | ------------------------------------------------- | ------------------------------------------------------- |
