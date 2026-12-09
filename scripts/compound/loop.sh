@@ -121,8 +121,18 @@ for i in $(seq 1 $MAX_ITERATIONS); do
   # Update Kanban board after each iteration
   "$SCRIPT_DIR/board.sh" --md "$PRD_FILE" "$PROJECT_ROOT/docs/tasks/board.md" || true
 
-  # Check for completion signal
-  if echo "$OUTPUT" | grep -q "<promise>COMPLETE</promise>"; then
+  # Check for completion signal. Only an iteration that succeeded can end
+  # the loop: a run that printed the marker and then failed is reported and
+  # the loop goes on, as for any other failed iteration. No grep -q in the
+  # pipe, so pipefail cannot turn a match into a failure.
+  HAS_MARKER=no
+  if printf '%s\n' "$OUTPUT" | grep -F -e "<promise>COMPLETE</promise>" >/dev/null; then
+    HAS_MARKER=yes
+  fi
+  if [ "$HAS_MARKER" = yes ] && [ "$AI_STATUS" -ne 0 ]; then
+    echo "Iteration $i printed the completion marker but exited with status $AI_STATUS, so it does not count as complete."
+  fi
+  if [ "$HAS_MARKER" = yes ] && [ "$AI_STATUS" -eq 0 ]; then
     echo ""
     echo "Compound Product completed all tasks!"
     echo "Completed at iteration $i of $MAX_ITERATIONS"

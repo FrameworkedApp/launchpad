@@ -64,6 +64,7 @@ case "$STUB_PLAN" in
   fail-codex-flag) echo "error: unexpected argument '--approve-for-me' found"; exit 2 ;;
   fail-later) if [ "$n" -ge 2 ]; then echo "iteration failed"; exit 4; fi ;;
   complete) echo "<promise>COMPLETE</promise>"; exit 0 ;;
+  complete-then-fail) if [ "$n" -ge 2 ]; then echo "<promise>COMPLETE</promise>"; exit 5; fi ;;
 esac
 echo "ran iteration $n"
 """
@@ -183,3 +184,14 @@ def test_completion_still_ends_the_loop(tmp_path: Path) -> None:
     assert runs == 1
     assert result.returncode == 0
     assert "Compound Product completed all tasks!" in result.stdout
+
+
+def test_a_failed_run_that_prints_the_marker_does_not_complete_the_loop(tmp_path: Path) -> None:
+    """The completion marker counts only from an iteration that exited 0."""
+    result, runs = _loop(tmp_path, "complete-then-fail")
+    assert runs == 2
+    assert result.returncode == 1
+    assert "Iteration 2: claude exited with status 5." in result.stdout
+    assert "printed the completion marker but exited with status 5" in result.stdout
+    assert "completed all tasks" not in result.stdout
+    assert "Reached max iterations (2)" in result.stdout
