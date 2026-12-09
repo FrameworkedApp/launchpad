@@ -108,7 +108,7 @@ Each loop iteration (`loop.sh` inside `/lp-inf`) runs in a **fresh AI context**.
 
 ### 3. Confidence scoring, not false-positive avalanches
 
-`/lp-review` dispatches 7+ review agents in parallel. Raw output would bury real issues under generic advice. Instead, every finding is scored (0.00–1.00) with boosters for multi-agent agreement and security concerns, and suppressed below a 0.60 threshold, with an audit trail. A P1 floor ensures critical findings are never auto-suppressed. A report also says what did not run: `/lp-review` names its diff base and says when there is nothing to review rather than calling an empty scope clean (it clears the previous run's findings, so `/lp-commit` and `/lp-ship` report that no review ran instead of reading old results), and `/lp-define`'s closing panel reports each governance gate from what is on disk, so a skipped gate never reads as a passed one.
+`/lp-review` dispatches 7+ review agents in parallel. Raw output would bury real issues under generic advice. Instead, every finding is scored (0.00–1.00) with boosters for multi-agent agreement and security concerns, and suppressed below a 0.60 threshold, with an audit trail. A P1 floor ensures critical findings are never auto-suppressed. A report also says what did not run: `/lp-review` names its diff base and, without a remote, says when there is nothing to review rather than calling an empty scope clean (it then clears the previous run's findings, so `/lp-commit` and `/lp-ship` report that no review ran instead of reading old results), and `/lp-define`'s closing panel reports each governance gate from what is on disk, so a skipped gate never reads as a passed one.
 
 ### 4. Multi-layer merge prevention
 

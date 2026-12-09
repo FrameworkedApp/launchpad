@@ -24,13 +24,13 @@ LaunchPad never asks for a password and stores no credentials. The compound loop
 
 ## Third parties
 
-LaunchPad contacts outside services only when you run a command that needs them. Requests to a service you have an account with use your own credentials: your deploy tokens, your `git` and `gh` login, and the LLM key you set. Some requests need no credentials: cloning public templates and checking their tags with `git ls-remote`, and the DNS lookups `/lp-preflight` makes with `dig`. Each service handles what it receives under its own terms and privacy policy:
+LaunchPad contacts outside services only when you run a command that needs them. Requests to a service you have an account with use your own credentials: your deploy tokens, your `git` and `gh` login, and the LLM key you set. Some requests need no credentials: cloning public templates, and the DNS lookups `/lp-preflight` makes with `dig`. Each service handles what it receives under its own terms and privacy policy:
 
 - Cloudflare, Vercel and Netlify, to check deploy tokens and projects (`/lp-preflight`).
-- GitHub. With your own `git` and `gh` login: pushing branches, opening pull requests and posting comments, reading pull request and issue details, listing the names of your repository's Actions secrets, and checking template tags with `gh api`. Without credentials: cloning public templates and checking their tags with `git ls-remote`.
+- GitHub. With your own `git` and `gh` login: pushing branches, opening pull requests and posting comments, reading pull request and issue details, and listing the names of your repository's Actions secrets. Without credentials: cloning public templates.
 - The DNS resolver your machine uses, which receives the domain names `/lp-preflight` looks up with `dig`.
 - The LLM provider whose key you set (Vercel AI Gateway or another endpoint you name, Anthropic, OpenAI or OpenRouter), which receives the text of the report the compound loop analyzes.
-- The provider of the agent you run LaunchPad in and of the agent CLI the compound loop runs (Claude Code or Codex), which receives your prompts and the repository content the agent reads, under that provider's terms. The compound loop's learning step puts `docs/architecture/PRD.md` and `.launchpad/scaffold-receipt.json` into its prompt when they exist.
+- The provider of the agent you run LaunchPad in and of the agent CLI the compound loop runs (Claude Code or Codex), which receives your prompts, the repository content the agent reads, and the web searches and page fetches its research agents make, under that provider's terms. The compound loop's learning step puts `docs/architecture/PRD.md` and `.launchpad/scaffold-receipt.json` into its prompt when they exist.
 
 ## Retention
 

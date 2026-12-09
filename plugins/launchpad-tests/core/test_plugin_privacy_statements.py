@@ -64,3 +64,20 @@ def test_privacy_statement_does_not_say_everything_stays_local() -> None:
     third = _section(text, "## Third parties", "## Retention")
     assert f"`{_PRD}`" in third
     assert f"`{_RECEIPT}`" in third
+
+
+def test_privacy_text_says_which_requests_need_no_credentials() -> None:
+    """Public template clones and DNS lookups use no credentials; tag checks never run.
+
+    The template cache fetches each pin by its commit and never resolves tags
+    at run time, so neither file may describe `git ls-remote` or `gh api` tag
+    checks, or claim that every outside request uses your own credentials.
+    """
+    privacy = PRIVACY.read_text(encoding="utf-8")
+    readme = README.read_text(encoding="utf-8")
+    assert "Some requests need no credentials: cloning public templates" in privacy
+    assert "`/lp-preflight` looks up with `dig`" in privacy
+    for text in (privacy, readme):
+        assert "ls-remote" not in text
+        assert "only with your own credentials" not in text
+    assert "without credentials for public template clones and DNS lookups" in readme
