@@ -2,7 +2,7 @@
 
 > **Harness scope:** Full-stack monorepo with a **TypeScript/Next.js frontend** and a **Hono API backend**, managed with Turborepo and pnpm workspaces. Adapt section headers and placeholder values if your topology differs.
 
-> **File purpose:** `AGENTS.md` is the cross-tool agent instruction file for AI coding CLIs that are not Claude Code. Claude Code uses `CLAUDE.md` instead. Codex reads this file for project context and runs LaunchPad through its installed plugin. Tools without a LaunchPad plugin use the bridge in "Invoking LaunchPad Workflows" below. Keep both instruction files in sync when updating project-wide conventions.
+> **File purpose:** `AGENTS.md` is the cross-tool agent instruction file for AI coding CLIs that are not Claude Code. Claude Code uses `CLAUDE.md` instead. Codex reads this file for project context and runs LaunchPad through its installed plugin. LaunchPad supports Claude Code and Codex only. Keep both instruction files in sync when updating project-wide conventions.
 
 ---
 
@@ -139,7 +139,7 @@ Codex may show host-generated `launchpad:source-command-*` entries for a few sma
 project_doc_fallback_filenames = ["AGENTS.md", "CLAUDE.md"]
 ```
 
-**Other tools** (Cursor, Windsurf, Aider, Jules, etc.) — `AGENTS.md` is the Linux Foundation's Agentic AI Foundation standard and is auto-discovered by most modern coding CLIs.
+**Other tools** (Cursor, Windsurf, Aider, Jules, etc.): `AGENTS.md` is the Linux Foundation's Agentic AI Foundation standard, and many coding CLIs read it for project context. LaunchPad's workflows run only in Claude Code and Codex.
 
 ---
 
@@ -217,8 +217,6 @@ Agents are organized into 6 namespace subdirectories under `plugins/launchpad/ag
 **In Claude Code** these agents are dispatched via the plugin's task capability from within commands.
 
 **In Codex** the LaunchPad router resolves the canonical agent prompt and dispatches the specialist through Codex. Independent specialists run concurrently when the host allows it and sequentially otherwise.
-
-**In other CLIs** the agent markdown files are prompt templates. Follow each canonical dispatch instruction through the capabilities the host provides, and report any step that cannot run.
 
 ### v2.1 stack-aware dispatch
 
