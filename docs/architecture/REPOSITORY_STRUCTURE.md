@@ -202,6 +202,7 @@ docs/                                        # See Decision Tree (Section 6.1) f
 
 plugins/launchpad/                           # The LaunchPad plugin source
 ├── .claude-plugin/plugin.json               # Plugin manifest (name, version, marketplace metadata)
+├── .claude-plugin/icon.png                  # Plugin directory listing icon (square PNG, 1024 px)
 ├── .codex-plugin/plugin.json                # Codex manifest (same identity, router skill path)
 ├── commands/                                # /lp-* slash command markdown definitions
 ├── agents/                                  # Sub-agents (research/, review/, resolve/, design/, skills/, document-review/)
