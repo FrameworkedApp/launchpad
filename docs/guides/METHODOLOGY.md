@@ -120,7 +120,7 @@ The pipeline never merges a pull request. Three layers enforce this, and the hoo
 
 Autonomous execution is further gated by `.launchpad/autonomous-ack.md` (D8, must exist in the repo before `/lp-build` runs) and a content-hash audit (D3) that records every invocation in `.launchpad/audit.log`.
 
-The compound loop runs its agent CLI in that CLI's own auto mode by default (v2.8.0), not with every permission check skipped. Nobody sits at the prompt during an unattended run, so the CLI's classifier is the one check left on each action; it lowers risk without being a sandbox, and a run it blocks ends with work undone rather than with damage done. Skipping every check (`"permissionMode": "bypass"`) stays possible, as a deliberate choice made per repository in `scripts/compound/config.json`, because the cost of a destructive mistake falls on that repository and only its owner can weigh it.
+The compound loop runs its agent CLI in that CLI's own auto mode by default (v2.8.0), not with every permission check skipped. Nobody sits at the prompt during an unattended run, so the CLI's own safeguards are what is left on each action, and they differ by host: Claude Code's auto mode is a classifier with no sandbox, and Codex's runs in its workspace-write sandbox and sends approval requests to automatic review. Either way auto mode lowers risk without being a guarantee, and a run it blocks ends with work undone rather than with damage done. Skipping every check (`"permissionMode": "bypass"`) stays possible, as a deliberate choice made per repository in `scripts/compound/config.json`, because the cost of a destructive mistake falls on that repository and only its owner can weigh it.
 
 ### 5. Compound learning
 
