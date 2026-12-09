@@ -1,14 +1,16 @@
 """The compound loop's permissionMode setting picks the agent CLI's command line.
 
 `auto` (the default) uses each CLI's own auto mode; `bypass` is an explicit
-opt-in that keeps the old full-bypass command lines. Gemini has no auto mode,
-so `tool: gemini` with `auto` is refused when lib.sh is sourced. Any value
-other than the exact strings `auto` and `bypass` is refused the same way.
+opt-in that keeps the old full-bypass command lines. Any value other than the
+exact strings `auto` and `bypass` is refused when lib.sh is sourced. LaunchPad
+supports Claude Code and Codex only, so `tool: gemini` is refused the same
+way, in either mode.
 
 The tests render lib.sh from its template, write it beside a config.json in a
-temporary `scripts/compound/`, put stub `claude`, `codex` and `gemini`
-commands first on PATH (each prints its arguments and its stdin), source the
-script and pipe a prompt into `ai_run`.
+temporary `scripts/compound/`, put stub `claude` and `codex` commands first
+on PATH (each prints its arguments and its stdin), source the script and pipe
+a prompt into `ai_run`. There is no `gemini` stub, so the Gemini refusal is
+shown to come before the CLI lookup.
 """
 
 from __future__ import annotations
@@ -56,12 +58,14 @@ _MODES = "auto, bypass"
 def _project(tmp_path: Path, config: dict[str, object]) -> Path:
     compound = tmp_path / "project" / "scripts" / "compound"
     compound.mkdir(parents=True)
-    lib = InfrastructureRenderer().render_to_string("scripts/compound/lib.sh.j2", _IDENTITY)
+    lib = InfrastructureRenderer().render_to_string(
+        "scripts/compound/lib.sh.j2", _IDENTITY
+    )
     (compound / "lib.sh").write_text(lib, encoding="utf-8")
     (compound / "config.json").write_text(json.dumps(config), encoding="utf-8")
     stubs = tmp_path / "stubs"
     stubs.mkdir()
-    for name in ("claude", "codex", "gemini"):
+    for name in ("claude", "codex"):
         stub = stubs / name
         stub.write_text(_STUB, encoding="utf-8")
         stub.chmod(0o755)
@@ -72,7 +76,10 @@ def _run(
     tmp_path: Path, config: dict[str, object], *, source_only: bool = False
 ) -> subprocess.CompletedProcess[str]:
     compound = _project(tmp_path, config)
-    env = {**os.environ, "PATH": f"{tmp_path / 'stubs'}{os.pathsep}{os.environ['PATH']}"}
+    env = {
+        **os.environ,
+        "PATH": f"{tmp_path / 'stubs'}{os.pathsep}{os.environ['PATH']}",
+    }
     then = "echo sourced" if source_only else f'printf %s "{_PROMPT}" | ai_run'
     script = f'source "{compound / "lib.sh"}" && {then}'
     return subprocess.run(
@@ -86,11 +93,17 @@ def _run(
 
 
 def _args(stdout: str) -> list[str]:
-    return [line[len("arg:") :] for line in stdout.splitlines() if line.startswith("arg:")]
+    return [
+        line[len("arg:") :] for line in stdout.splitlines() if line.startswith("arg:")
+    ]
 
 
 def _stdin(stdout: str) -> str:
-    return next(line[len("stdin:") :] for line in stdout.splitlines() if line.startswith("stdin:"))
+    return next(
+        line[len("stdin:") :]
+        for line in stdout.splitlines()
+        if line.startswith("stdin:")
+    )
 
 
 @pytest.mark.parametrize(
@@ -99,8 +112,12 @@ def _stdin(stdout: str) -> str:
         ("claude", "auto", ["--permission-mode", "auto", "--print"], True),
         ("claude", "bypass", ["--dangerously-skip-permissions", "--print"], True),
         ("codex", "auto", ["exec", "--approve-for-me", _PROMPT], False),
-        ("codex", "bypass", ["exec", "--dangerously-bypass-approvals-and-sandbox", _PROMPT], False),
-        ("gemini", "bypass", ["--approval-mode=yolo"], True),
+        (
+            "codex",
+            "bypass",
+            ["exec", "--dangerously-bypass-approvals-and-sandbox", _PROMPT],
+            False,
+        ),
     ],
 )
 def test_tool_and_mode_select_the_command_line(
@@ -128,22 +145,34 @@ def test_absent_key_means_auto(tmp_path: Path) -> None:
     "value", ["Bypass", "auto ", "", "yolo", "auto\n", None, True, 1, ["auto"]]
 )
 def test_any_other_value_stops_sourcing(tmp_path: Path, value: object) -> None:
-    result = _run(tmp_path, {"tool": "claude", "permissionMode": value}, source_only=True)
+    result = _run(
+        tmp_path, {"tool": "claude", "permissionMode": value}, source_only=True
+    )
     assert result.returncode != 0
     assert "Invalid permissionMode" in result.stderr
     assert _MODES in result.stderr
     assert "sourced" not in result.stdout
 
 
-def test_gemini_with_auto_stops_sourcing(tmp_path: Path) -> None:
-    result = _run(tmp_path, {"tool": "gemini", "permissionMode": "auto"}, source_only=True)
+@pytest.mark.parametrize(
+    "config", [{}, {"permissionMode": "auto"}, {"permissionMode": "bypass"}]
+)
+def test_gemini_is_not_supported_in_any_mode(
+    tmp_path: Path, config: dict[str, object]
+) -> None:
+    result = _run(tmp_path, {"tool": "gemini", **config}, source_only=True)
     assert result.returncode != 0
-    assert "Gemini CLI has no unattended mode" in result.stderr
-    assert '"permissionMode": "bypass"' in result.stderr
+    assert "Gemini CLI is not supported" in result.stderr
+    assert "LaunchPad supports Claude Code and Codex" in result.stderr
+    assert '"tool" to "claude" or "codex"' in result.stderr
+    assert "CLI not found" not in result.stderr
     assert "sourced" not in result.stdout
 
 
-def test_gemini_without_the_key_stops_sourcing(tmp_path: Path) -> None:
-    result = _run(tmp_path, {"tool": "gemini"}, source_only=True)
-    assert result.returncode != 0
-    assert "Gemini CLI has no unattended mode" in result.stderr
+def test_unsupported_mode_message_names_only_claude_and_codex() -> None:
+    lib = InfrastructureRenderer().render_to_string(
+        "scripts/compound/lib.sh.j2", _IDENTITY
+    )
+    assert "Valid tools: claude, codex." in lib
+    assert "--approval-mode=yolo" not in lib
+    assert "gemini:" not in lib

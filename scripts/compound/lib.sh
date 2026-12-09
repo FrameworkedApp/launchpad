@@ -33,6 +33,13 @@ BRANCH_PREFIX=$(jq -r '.branchPrefix // "compound/"' "$CONFIG_FILE")
 ANALYZE_COMMAND=$(jq -r '.analyzeCommand // ""' "$CONFIG_FILE")
 TOOL=$(jq -r '.tool // "claude"' "$CONFIG_FILE")
 
+# LaunchPad supports Claude Code and Codex. Checked before the CLI lookup and
+# the permission mode, so a Gemini config stops with this message in any mode,
+# whether or not the gemini CLI is installed.
+if [ "$TOOL" = "gemini" ]; then
+  error "Gemini CLI is not supported. LaunchPad supports Claude Code and Codex: set \"tool\" to \"claude\" or \"codex\" in $CONFIG_FILE."
+fi
+
 # Validate AI tool CLI
 command -v "$TOOL" >/dev/null 2>&1 || error "$TOOL CLI not found. Install it or change tool in config.json"
 
@@ -50,9 +57,6 @@ case "$PERMISSION_MODE_JSON" in
   '"bypass"') PERMISSION_MODE=bypass ;;
   *) error "Invalid permissionMode $PERMISSION_MODE_JSON in $CONFIG_FILE. Valid values: auto, bypass" ;;
 esac
-if [ "$TOOL" = "gemini" ] && [ "$PERMISSION_MODE" = "auto" ]; then
-  error "Gemini CLI has no unattended mode between edit-only and full bypass. Set \"permissionMode\": \"bypass\" in $CONFIG_FILE, or set tool to claude or codex."
-fi
 log "Agent CLI: $TOOL, permission mode: $PERMISSION_MODE"
 
 # Load enhancement defaults from config
@@ -77,11 +81,8 @@ ai_run() {
     codex:bypass)
       codex exec --dangerously-bypass-approvals-and-sandbox "$(cat -)"
       ;;
-    gemini:bypass)
-      gemini --approval-mode=yolo
-      ;;
     *)
-      error "Unsupported tool and permission mode: $TOOL, $PERMISSION_MODE. Valid tools: claude, codex, gemini. Valid modes: auto, bypass (gemini needs bypass)."
+      error "Unsupported tool and permission mode: $TOOL, $PERMISSION_MODE. Valid tools: claude, codex. Valid modes: auto, bypass."
       ;;
   esac
 }

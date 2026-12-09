@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Compound Product - Execution Loop
 # Runs an AI coding agent repeatedly until all tasks in prd.json are complete.
-# Tool is configurable via config.json "tool" field: claude (default), codex, or gemini.
+# Tool is configurable via config.json "tool" field: claude (default) or codex.
 #
 # Usage: ./loop.sh [max_iterations]
 
