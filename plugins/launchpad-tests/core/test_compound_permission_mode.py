@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -176,3 +177,49 @@ def test_unsupported_mode_message_names_only_claude_and_codex() -> None:
     assert "Valid tools: claude, codex." in lib
     assert "--approval-mode=yolo" not in lib
     assert "gemini:" not in lib
+
+
+def test_env_local_exports_only_key_shaped_names(tmp_path: Path) -> None:
+    """lib.sh exports the `.env.local` lines its pattern matches, and no others.
+
+    `GEMINI_*` is not in the pattern, so a `GEMINI_MODEL` line stays out of the
+    agent CLI's environment; `GEMINI_API_KEY` is still exported by `*_API_KEY`.
+    """
+    compound = _project(tmp_path, {"tool": "claude"})
+    (tmp_path / "project" / ".env.local").write_text(
+        "GEMINI_MODEL=m\nGEMINI_API_KEY=k\nOPENAI_ORG=o\nPLAIN_SETTING=p\n",
+        encoding="utf-8",
+    )
+    env = {
+        **os.environ,
+        "PATH": f"{tmp_path / 'stubs'}{os.pathsep}{os.environ['PATH']}",
+    }
+    for name in ("GEMINI_MODEL", "GEMINI_API_KEY", "OPENAI_ORG", "PLAIN_SETTING"):
+        env.pop(name, None)
+    script = (
+        f'source "{compound / "lib.sh"}" && '
+        'env | grep -E "^(GEMINI_MODEL|GEMINI_API_KEY|OPENAI_ORG|PLAIN_SETTING)=" | sort'
+    )
+    result = subprocess.run(
+        ["bash", "-c", script],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=30,
+        check=False,
+    )
+    exported = [line for line in result.stdout.splitlines() if not line.startswith("[")]
+    assert exported == ["GEMINI_API_KEY=k", "OPENAI_ORG=o"], result.stderr
+
+
+def test_readme_lists_the_exported_patterns_exactly() -> None:
+    """Row 4 of the plugin README names the same patterns lib.sh exports."""
+    lib = InfrastructureRenderer().render_to_string(
+        "scripts/compound/lib.sh.j2", _IDENTITY
+    )
+    match = re.search(r"^\s*(\*_API_KEY\|[^)]*)\)$", lib, re.MULTILINE)
+    assert match is not None
+    patterns = match.group(1).split("|")
+    readme = (SCRIPTS_DIR.parent / "README.md").read_text(encoding="utf-8")
+    listed = "(" + ", ".join(f"`{p}`" for p in patterns) + ")"
+    assert listed in readme

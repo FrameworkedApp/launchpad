@@ -2,8 +2,7 @@
 
 LaunchPad supports Claude Code and Codex. The compound loop refuses
 `"tool": "gemini"`, so no user-facing document may describe Gemini CLI as an
-option, a bridge or a future plan. The environment scrubber's `GEMINI_*`
-pattern in lib.sh is code, not a claim, and is not checked here.
+option, a bridge or a future plan.
 """
 
 from __future__ import annotations

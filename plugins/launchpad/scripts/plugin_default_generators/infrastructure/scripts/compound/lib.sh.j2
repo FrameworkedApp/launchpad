@@ -103,7 +103,7 @@ if [ -f "$PROJECT_ROOT/.env.local" ]; then
     # Only export API key variables, skip comments and empty lines
     case "$key" in
       \#*|"") continue ;;
-      *_API_KEY|*_SECRET_KEY|*_TOKEN|ANTHROPIC_*|OPENAI_*|GEMINI_*)
+      *_API_KEY|*_SECRET_KEY|*_TOKEN|ANTHROPIC_*|OPENAI_*)
         export "$key=$value"
         ;;
     esac
