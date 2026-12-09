@@ -42,3 +42,18 @@ def test_agents_md_names_the_supported_agents() -> None:
         "LaunchPad supports Claude Code and Codex. Other agent CLIs are not supported."
         in text
     )
+
+
+def test_plugin_readme_says_where_launchpad_runs() -> None:
+    """The listing text names the supported hosts and the unsupported surfaces."""
+    text = (REPO / "plugins/launchpad/README.md").read_text(encoding="utf-8")
+    head = text[: text.index("## Install and first run")]
+    assert "LaunchPad is a plugin for Claude Code and Codex" in head
+    assert (
+        "Supported in Claude Code (the terminal, the IDE extensions and the desktop app's Code tab) and in Codex."
+        in head
+    )
+    assert "may also offer it in Claude chat and Cowork, including on mobile" in head
+    assert "LaunchPad is not tested or supported there" in head
+    assert "in chat its agents and scripts do not run" in head
+    assert "is a Claude Code plugin" not in head

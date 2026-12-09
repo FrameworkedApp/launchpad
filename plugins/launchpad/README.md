@@ -1,12 +1,13 @@
 # LaunchPad
 
-LaunchPad is a Claude Code plugin for building software with AI agents inside your own repository. It detects an existing repository's stack and writes its architecture docs, plans work one section at a time, builds with review gates (tests, lint, typecheck and a multi-agent code review), and keeps decisions and context in the repository so the next session starts where the last one stopped. It scaffolds new TypeScript, Next.js and Astro projects, and adapts existing TypeScript, Python, Ruby on Rails and Go repositories.
+LaunchPad is a plugin for Claude Code and Codex for building software with AI agents inside your own repository. It detects an existing repository's stack and writes its architecture docs, plans work one section at a time, builds with review gates (tests, lint, typecheck and a multi-agent code review), and keeps decisions and context in the repository so the next session starts where the last one stopped. It scaffolds new TypeScript, Next.js and Astro projects, and adapts existing TypeScript, Python, Ruby on Rails and Go repositories.
 
 ## Where it runs and what it touches
 
 LaunchPad writes docs, git hooks and configuration into the repository you run it in, runs that project's build and test commands, and can run an agent CLI unattended in a loop. Every one of these is listed in [What it runs, sends and fetches](#what-it-runs-sends-and-fetches).
 
-- Runs in Claude Code: the terminal, the IDE extensions and the desktop app's Code tab. Its agents and scripts do not run in Claude chat or on mobile.
+- Supported in Claude Code (the terminal, the IDE extensions and the desktop app's Code tab) and in Codex.
+- The plugin directory may also offer it in Claude chat and Cowork, including on mobile. LaunchPad is not tested or supported there, and in chat its agents and scripts do not run.
 - Needs Bash, git and Python 3.11 or later. The compound loop also needs `jq`; commands that open pull requests need the GitHub CLI (`gh`), signed in to your own account.
 
 ## Install and first run
