@@ -106,13 +106,13 @@ BL-364 invariant: preflight logic lives in exactly one module (`lp_preflight.py`
 
 ### Registry Integrity Validation
 
-| Status     | Expected Artifacts                               |
-| ---------- | ------------------------------------------------ |
-| `designed` | Design artifacts in `.harness/design-artifacts/` |
-| `planned`  | Plan file exists                                 |
-| `hardened` | Hardening notes section exists in plan           |
-| `approved` | `approved_at` field present + plan file exists   |
-| `reviewed` | `.harness/review-summary.md` exists              |
+| Status     | Expected Artifacts                                                           |
+| ---------- | ---------------------------------------------------------------------------- |
+| `designed` | Design artifacts in `.harness/design-artifacts/`                             |
+| `planned`  | Plan file exists                                                             |
+| `hardened` | Hardening notes section exists in plan                                       |
+| `approved` | `approved_at` field present + plan file exists                               |
+| `reviewed` | `.harness/review-summary.md` exists without a `## Nothing to review` section |
 
 ### Status Routing
 
@@ -147,6 +147,7 @@ BL-364 invariant: preflight logic lives in exactly one module (`lp_preflight.py`
 - Confidence scoring (0.60 threshold) → suppress FPs → deduplicate → P1/P2/P3
 - Write `.harness/todos/` (findings above threshold only)
 - Write `.harness/review-summary.md`
+- IF `/lp-review` printed a `Nothing to review:` line (its summary has a `## Nothing to review` section): no review ran. Do not set `reviewed`, report "Review not run: nothing in scope", and stop the build for this section.
 - IF zero findings above threshold: skip to Step 3
 
 ## Step 2.5: /lp-resolve-todo-parallel
