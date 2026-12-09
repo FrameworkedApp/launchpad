@@ -41,3 +41,11 @@ def test_listing_link(field: str, url: str, shipped: str | None) -> None:
 def test_codex_manifest_has_no_listing_links() -> None:
     codex = _manifest(".codex-plugin")
     assert not {field for field, _, _ in _LINKS} & codex.keys()
+
+
+def test_readme_privacy_link_matches_the_manifest() -> None:
+    """The listing text and the manifest point at the same privacy statement."""
+    readme = (_PLUGIN / "README.md").read_text(encoding="utf-8")
+    url = _manifest(".claude-plugin")["privacyPolicyUrl"]
+    assert f"[PRIVACY.md]({url})" in readme
+    assert "blob/main/plugins/launchpad/PRIVACY.md" not in readme
