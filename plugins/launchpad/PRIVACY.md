@@ -13,7 +13,7 @@ Nothing. Frameworked operates no service that the plugin contacts. The plugin ha
 LaunchPad stores everything it writes on your computer, in the repository you run it in, or in a cache folder in your home directory. LaunchPad itself sends none of it to Frameworked. The agent you run and the services under [Third parties](#third-parties) receive the content they read or are given, as that section describes. What LaunchPad stores:
 
 - The docs, configuration, plans, reports and review findings it writes into the repository.
-- Local telemetry: JSON Lines files under `.harness/observations/` that record which pipeline steps ran. They are never sent anywhere.
+- Local telemetry: JSON Lines files under `.harness/observations/` that record which pipeline steps ran. LaunchPad never uploads them. Git ignores them by default (the `.harness/.gitignore` that LaunchPad installs), so they are not committed unless you change that. The agent you run can read them like any other file in the repository.
 - An audit log at `.launchpad/audit.log` that records, for each autonomous run, the time, your git user name, the commit and the command. It is ignored by git by default, so it is not committed unless you choose to track it.
 - The template cache at `~/.launchpad/template-cache` (or the folder in `LAUNCHPAD_CACHE_DIR`), which holds copies of public templates.
 - The identity values you type into `/lp-pick-stack` or `/lp-update-identity` (project name, copyright holder, email address, repository URL). They are written into that repository's own files, such as `LICENSE`, `README.md`, `CONTRIBUTING.md` and `SECURITY.md`, and become public if you publish the repository.

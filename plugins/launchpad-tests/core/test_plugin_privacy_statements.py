@@ -81,3 +81,19 @@ def test_privacy_text_says_which_requests_need_no_credentials() -> None:
         assert "ls-remote" not in text
         assert "only with your own credentials" not in text
     assert "without credentials for public template clones and DNS lookups" in readme
+
+
+def test_telemetry_text_says_what_can_reach_it() -> None:
+    """Telemetry is never uploaded, is ignored by git by default, and the agent can read it."""
+    privacy = PRIVACY.read_text(encoding="utf-8")
+    readme = README.read_text(encoding="utf-8")
+    for text in (privacy, readme):
+        assert "never sent anywhere" not in text
+        assert "LaunchPad never uploads them" in text
+        assert ".harness/.gitignore" in text
+    assert "The agent you run can read them like any other file in the repository." in privacy
+    assert "the agent you run can read them like any repository file" in readme
+    ignore = (
+        PLUGIN / "scripts" / "plugin_default_generators" / "infrastructure" / "harness" / "gitignore.j2"
+    ).read_text(encoding="utf-8")
+    assert ignore.splitlines()[1:] == ["*", "!.gitignore", "!harness.local.md"]
