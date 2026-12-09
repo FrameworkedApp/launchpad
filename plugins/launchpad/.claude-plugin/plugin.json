@@ -9,6 +9,9 @@
   },
   "homepage": "https://github.com/FrameworkedApp/launchpad",
   "repository": "https://github.com/FrameworkedApp/launchpad",
+  "documentationUrl": "https://github.com/FrameworkedApp/launchpad/blob/main/plugins/launchpad/README.md",
+  "supportUrl": "https://github.com/FrameworkedApp/launchpad/issues",
+  "privacyPolicyUrl": "https://github.com/FrameworkedApp/launchpad/blob/main/plugins/launchpad/PRIVACY.md",
   "license": "MIT",
   "keywords": [
     "harness",
