@@ -29,7 +29,7 @@ LaunchPad contacts outside services only when you run a command that needs them,
 - Cloudflare, Vercel and Netlify, to check deploy tokens and projects (`/lp-preflight`).
 - GitHub, through your own `git` and `gh` login: pushing branches, opening pull requests and posting comments, reading pull request and issue details, listing the names of your repository's Actions secrets, and cloning public templates.
 - The LLM provider whose key you set (Vercel AI Gateway or another endpoint you name, Anthropic, OpenAI or OpenRouter), which receives the text of the report the compound loop analyzes.
-- The provider of the agent you run LaunchPad in and of the agent CLI the compound loop runs, such as Claude Code, Codex or Gemini CLI, which receives your prompts and the repository content the agent reads, under that provider's terms. The compound loop's learning step puts `docs/architecture/PRD.md` and `.launchpad/scaffold-receipt.json` into its prompt when they exist.
+- The provider of the agent you run LaunchPad in and of the agent CLI the compound loop runs (Claude Code or Codex), which receives your prompts and the repository content the agent reads, under that provider's terms. The compound loop's learning step puts `docs/architecture/PRD.md` and `.launchpad/scaffold-receipt.json` into its prompt when they exist.
 
 ## Retention
 

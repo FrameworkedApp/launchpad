@@ -831,15 +831,14 @@ Other CI-relevant env vars live in the [Environment variables](#environment-vari
 
 ### Compound loop permission mode
 
-The compound loop runs the agent CLI named by `"tool"` in `scripts/compound/config.json` without a person at the prompt. `"permissionMode"` in the same file decides how much that CLI may do on its own:
+The compound loop runs the agent CLI named by `"tool"` (`claude` or `codex`) in `scripts/compound/config.json` without a person at the prompt. `"permissionMode"` in the same file decides how much that CLI may do on its own:
 
 | `tool`   | `auto` (the default, also when the key is absent) | `bypass` (opt-in)                                       |
 | -------- | ------------------------------------------------- | ------------------------------------------------------- |
 | `claude` | `claude --permission-mode auto --print`           | `claude --dangerously-skip-permissions --print`         |
 | `codex`  | `codex exec --approve-for-me`                     | `codex exec --dangerously-bypass-approvals-and-sandbox` |
-| `gemini` | refused when `lib.sh` loads, with a message       | `gemini --approval-mode=yolo`                           |
 
-Auto mode lowers risk and is not a guarantee. Claude Code's auto mode is classifier-based with no sandbox: the agent can still edit files, read the keys the loop exports from `.env.local` and push branches under your login. Codex's `--approve-for-me` runs in Codex's workspace-write sandbox and routes approval requests through automatic review. With no prompt host, an action auto mode would ask about is refused and the run continues, so a run can finish with work left undone. Claude Code needs a version and model that support auto mode ([permission modes](https://code.claude.com/docs/en/permission-modes)). Gemini CLI has no unattended mode between edit-only and full bypass, so `tool: gemini` with `auto` stops before any loop starts.
+Auto mode lowers risk and is not a guarantee. Claude Code's auto mode is classifier-based with no sandbox: the agent can still edit files, read the keys the loop exports from `.env.local` and push branches under your login. Codex's `--approve-for-me` runs in Codex's workspace-write sandbox and routes approval requests through automatic review. With no prompt host, an action auto mode would ask about is refused and the run continues, so a run can finish with work left undone. Claude Code needs a version and model that support auto mode ([permission modes](https://code.claude.com/docs/en/permission-modes)).
 
 To opt into bypass, which skips every permission check, set `"permissionMode": "bypass"` in `scripts/compound/config.json`. Any value other than `auto` or `bypass` stops the loop with a message. Each run logs one line naming the tool and the mode. `/lp-bootstrap` adds the key to an existing `config.json` and replaces an unedited `lib.sh`; an edited `lib.sh` keeps its old behavior until you refresh it.
 
