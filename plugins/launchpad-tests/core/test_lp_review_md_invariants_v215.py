@@ -44,7 +44,7 @@ def test_database_detection_runs_in_every_scope_and_fails_open() -> None:
     assert "database agents ran on the raw diff" in normal
     assert fallback.count("db_change_detector.py") == 4
     assert fallback.count("set -o pipefail;") == 4
-    assert "git diff --name-only -z <review_base_sha> && git ls-files --others --exclude-standard -z; }" in fallback
+    assert "git diff --name-only -z <review_base_sha> && git diff --cached --name-only -z <review_base_sha> && git ls-files --others --exclude-standard -z; }" in fallback
     assert "git ls-files --others --exclude-standard -z && git diff --cached --name-only -z; }" in fallback
     assert "git diff --name-only -z HEAD && git diff --cached --name-only -z && git ls-files --others --exclude-standard -z; }" in fallback
     assert "same fail-open handling as Step 1" in fallback

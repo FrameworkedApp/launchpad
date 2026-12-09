@@ -110,9 +110,11 @@ only for the banner.
   untracked changes, so a caller that stages before it reviews
   (`/lp-commit`) has the staged changes reviewed. Set
   `review_base_sha = git merge-base <LOCAL_BASE_REF> HEAD`, then:
-  - Scope: `git diff --name-only <review_base_sha>` (the working tree
-    against the merge base, which covers the branch's commits and the
-    staged and unstaged changes) plus
+  - Scope: the union of `git diff --name-only <review_base_sha>` (the
+    working tree against the merge base, which covers the branch's commits
+    and the unstaged changes), `git diff --cached --name-only <review_base_sha>`
+    (the index against the merge base, so a change that is staged and then
+    undone in the working tree stays in scope) and
     `git ls-files --others --exclude-standard` (untracked files). List the
     untracked files once and reuse that list below.
   - Empty scope: if that scope lists no file (the branch's commits cancel
@@ -122,12 +124,16 @@ only for the banner.
   - Diff for the agents: `git diff --no-ext-diff --no-color --no-textconv <review_base_sha>`
     (the flags keep a user's external diff tool, color and textconv
     settings out of the diff), and each untracked file as a new-file diff.
+    For each file whose staged copy differs from its working copy (listed
+    by `git diff --name-only`), also give the agents
+    `git diff --cached --no-ext-diff --no-color --no-textconv <review_base_sha> -- <file>`,
+    the version a commit would take.
     Send an untracked file that is binary or larger than 1 MiB to the
     agents by name only, and list it under `## Coverage Limitations` in
     the summary; the secret scan still reads it.
   - Database detection, with Step 1's handling of the result (fail-open
     included):
-    `set -o pipefail; { git diff --name-only -z <review_base_sha> && git ls-files --others --exclude-standard -z; } | python3 "${CLAUDE_PLUGIN_ROOT}/scripts/db_change_detector.py" --null --repo-root .`.
+    `set -o pipefail; { git diff --name-only -z <review_base_sha> && git diff --cached --name-only -z <review_base_sha> && git ls-files --others --exclude-standard -z; } | python3 "${CLAUDE_PLUGIN_ROOT}/scripts/db_change_detector.py" --null --repo-root .`.
   - Secret scan: Step 2's local-base mode.
   - Banner: `[local-base] reviewing <N> files vs local <LOCAL_BASE>, uncommitted changes included (origin/main absent)`.
   - Set `review_scope_mode = local-base`,

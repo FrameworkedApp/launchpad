@@ -150,7 +150,7 @@ def test_local_base_review_runs_database_detection() -> None:
     assert "local-base mode runs its own detection in Step 1.A, Case 2" in _flat(detector)
     case_2 = _section(text, "**Case 2:", "**Both cases share")
     assert (
-        "{ git diff --name-only -z <review_base_sha> && git ls-files --others --exclude-standard -z; }"
+        "{ git diff --name-only -z <review_base_sha> && git diff --cached --name-only -z <review_base_sha> && git ls-files --others --exclude-standard -z; }"
         " | python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/db_change_detector.py\" --null --repo-root ."
     ) in case_2
     assert "with Step 1's handling of the result (fail-open included)" in _flat(case_2)
@@ -167,7 +167,7 @@ def test_local_base_review_includes_uncommitted_changes(tmp_path: Path) -> None:
     text = _read("lp-review.md")
     case_2 = _section(text, "**Case 2:", "**Both cases share")
     assert "`review_base_sha = git merge-base <LOCAL_BASE_REF> HEAD`" in case_2
-    assert "Scope: `git diff --name-only <review_base_sha>`" in case_2
+    assert "Scope: the union of `git diff --name-only <review_base_sha>`" in _flat(case_2)
     assert "`git ls-files --others --exclude-standard` (untracked files)" in case_2
     assert "Diff for the agents: `git diff --no-ext-diff --no-color --no-textconv <review_base_sha>`" in _flat(case_2)
     assert "[local-base] reviewing <N> files vs local <LOCAL_BASE>, uncommitted changes included (origin/main absent)" in case_2
@@ -390,3 +390,29 @@ def test_an_empty_scope_keeps_deferred_items(tmp_path: Path) -> None:
     assert deferred.read_text(encoding="utf-8") == "deferred\n"
     step6 = _flat(_section(_read("lp-review.md"), "## Step 6: Write Outputs", "## Step 7"))
     assert "leaves `.harness/observations/` alone" in step6
+
+
+def test_a_staged_change_undone_in_the_working_tree_stays_in_scope(tmp_path: Path) -> None:
+    """The index is what a commit takes, so the scope reads it too."""
+    repo = _repo(tmp_path, "main")
+    _branch_with_commit(repo)
+    (repo / "a.txt").write_text("staged change\n", encoding="utf-8")
+    _git(repo, "add", "a.txt")
+    (repo / "a.txt").write_text("a\n", encoding="utf-8")
+    script = (
+        _detection_snippet()
+        + '\nbase=$(git merge-base "$LOCAL_BASE_REF" HEAD)'
+        + '\nprintf "worktree:"; git diff --name-only "$base" | tr "\\n" " "'
+        + '\nprintf "|union:"; { git diff --name-only "$base" && git diff --cached --name-only "$base"'
+        + ' && git ls-files --others --exclude-standard; } | sort -u | tr "\\n" " "\n'
+    )
+    result = subprocess.run(
+        ["bash", "-c", script], cwd=repo, capture_output=True, text=True, env=_env(), check=True
+    )
+    assert result.stdout == "worktree:b.txt |union:a.txt b.txt "
+    case_2 = _flat(_section(_read("lp-review.md"), "**Case 2:", "**Both cases share"))
+    assert "`git diff --cached --name-only <review_base_sha>` (the index against the merge base" in case_2
+    assert (
+        "`git diff --cached --no-ext-diff --no-color --no-textconv <review_base_sha> -- <file>`, "
+        "the version a commit would take" in case_2
+    )
