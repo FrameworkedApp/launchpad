@@ -150,7 +150,7 @@ def test_local_base_review_runs_database_detection() -> None:
     assert "local-base mode runs its own detection in Step 1.A, Case 2" in _flat(detector)
     case_2 = _section(text, "**Case 2:", "**Both cases share")
     assert (
-        "{ git diff --name-only -z <review_base_sha> && git diff --cached --name-only -z <review_base_sha> && git ls-files --others --exclude-standard -z; }"
+        "{ git diff --name-only -z <review_base_sha> && git diff --cached --name-only -z <review_base_sha> && git diff --cached --name-only -z HEAD && git diff --name-only -z && git ls-files --others --exclude-standard -z; }"
         " | python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/db_change_detector.py\" --null --repo-root ."
     ) in case_2
     assert "with Step 1's handling of the result (fail-open included)" in _flat(case_2)
@@ -416,3 +416,29 @@ def test_a_staged_change_undone_in_the_working_tree_stays_in_scope(tmp_path: Pat
         "`git diff --cached --no-ext-diff --no-color --no-textconv <review_base_sha> -- <file>`, "
         "the version a commit would take" in case_2
     )
+
+
+def test_a_staged_revert_to_the_base_stays_in_scope(tmp_path: Path) -> None:
+    """A staged revert that brings the branch back to the base is still a commit to review."""
+    repo = _repo(tmp_path, "main")
+    _git(repo, "switch", "-qc", "feature")
+    (repo / "a.txt").write_text("branch change\n", encoding="utf-8")
+    _git(repo, "commit", "-qam", "change a")
+    (repo / "a.txt").write_text("a\n", encoding="utf-8")
+    _git(repo, "add", "a.txt")
+    script = (
+        _detection_snippet()
+        + '\nbase=$(git merge-base "$LOCAL_BASE_REF" HEAD)'
+        + '\nprintf "base:"; { git diff --name-only "$base" && git diff --cached --name-only "$base"; } | tr "\\n" " "'
+        + '\nprintf "|union:"; { git diff --name-only "$base" && git diff --cached --name-only "$base"'
+        + ' && git diff --cached --name-only HEAD && git diff --name-only'
+        + ' && git ls-files --others --exclude-standard; } | sort -u | tr "\\n" " "\n'
+    )
+    result = subprocess.run(
+        ["bash", "-c", script], cwd=repo, capture_output=True, text=True, env=_env(), check=True
+    )
+    assert result.stdout == "base:|union:a.txt "
+    case_2 = _flat(_section(_read("lp-review.md"), "**Case 2:", "**Both cases share"))
+    assert "`git diff --cached --name-only HEAD` (the index against HEAD" in case_2
+    assert "`git diff --name-only` (the working tree against the index)" in case_2
+    assert "`git diff --cached --no-ext-diff --no-color --no-textconv HEAD`, what the next commit changes" in case_2
