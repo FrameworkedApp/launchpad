@@ -1,8 +1,9 @@
 {
   "name": "launchpad",
   "owner": {
-    "name": "Foad Shafighi",
-    "url": "https://github.com/foadshafighi"
+    "name": "Frameworked LLC",
+    "email": "support@frameworked.app",
+    "url": "https://github.com/FrameworkedApp"
   },
   "metadata": {
     "description": "Single-plugin marketplace for local LaunchPad development. Public install path is the Frameworked catalog at github.com/FrameworkedApp/marketplace; install via `/plugin marketplace add github:FrameworkedApp/marketplace` and `/plugin install launchpad@frameworked`. This file exists only to support directory-based dogfooding of unreleased changes; it is intentionally NOT a documented install path."

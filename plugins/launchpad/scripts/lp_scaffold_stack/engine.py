@@ -108,13 +108,13 @@ COMMAND_NAME = "/lp-scaffold-stack"
 #       parents[0]=lp_scaffold_stack/  parents[1]=scripts/
 #       parents[2]=<VERSION>/  ←  contains scaffolders.yml + scripts/
 #       parents[3]=launchpad/   parents[4]=<marketplace>/
-#     <marketplace> is `frameworked` from v2.4.0 and `builtform` for
-#     installs made before it; nothing below depends on the name.
+#     <marketplace> is `frameworked` from v2.4.0 and an earlier marketplace
+#     name for installs made before it; nothing below depends on the name.
 #
 # Pre-v2.1.4 the defaults were `parents[4] / "plugins" / "launchpad" /
 # scaffolders.yml`. That resolved correctly in (1) (because parents[4]
 # is the source repo root) but in (2) it computed
-# `~/.claude/plugins/cache/builtform/plugins/launchpad/scaffolders.yml`
+# `~/.claude/plugins/cache/<marketplace>/plugins/launchpad/scaffolders.yml`
 # which does not exist — the cache layout has no `plugins/` segment
 # and is version-suffixed. Result: every `/lp-scaffold-stack` invocation
 # routed through manual-override raised `catalog_load_failed` for

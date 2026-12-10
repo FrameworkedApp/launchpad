@@ -1,13 +1,17 @@
 {
   "name": "launchpad",
-  "description": "Autonomous software-engineering harness. Brownfield-safe adaptation pipeline (detect → define → plan → build) across TypeScript, Python, Go, Django, and polyglot codebases.",
-  "version": "2.7.0",
+  "description": "Autonomous software-engineering harness. Brownfield-safe adaptation pipeline (detect → define → plan → build) across TypeScript, Python, Ruby on Rails, Go command-line tools, and polyglot codebases.",
+  "version": "2.8.0",
   "author": {
-    "name": "Foad Shafighi",
-    "url": "https://github.com/foadshafighi"
+    "name": "Frameworked LLC",
+    "email": "support@frameworked.app",
+    "url": "https://github.com/FrameworkedApp"
   },
   "homepage": "https://github.com/FrameworkedApp/launchpad",
   "repository": "https://github.com/FrameworkedApp/launchpad",
+  "documentationUrl": "https://github.com/FrameworkedApp/launchpad/blob/stable/plugins/launchpad/README.md",
+  "supportUrl": "https://github.com/FrameworkedApp/launchpad/issues",
+  "privacyPolicyUrl": "https://github.com/FrameworkedApp/launchpad/blob/stable/plugins/launchpad/PRIVACY.md",
   "license": "MIT",
   "keywords": [
     "harness",
@@ -18,6 +22,7 @@
     "python",
     "go",
     "django",
+    "rails",
     "workflow-automation",
     "code-review"
   ]

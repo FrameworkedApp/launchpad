@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -eo pipefail
 # Session Hydration — inject current project state at session start
-# Called by: SessionStart hook (startup, clear) and /lp-hydrate command
+# Called by: /lp-hydrate, or by a SessionStart hook a project adds itself
+# (the plugin installs no hooks)
 #
 # Loads:
 # 1. Runs structure drift detection (writes report if drift found)

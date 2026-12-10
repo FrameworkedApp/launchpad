@@ -66,8 +66,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GH_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          cd plugins/launchpad/scripts
-          python3 -m pytest tests/template_cache/ plugin_stack_adapters/tests/ -m slow --tb=short
+          cd plugins/launchpad-tests
+          python3 -m pytest core/template_cache/ adapters/ -m slow --tb=short
 
       - name: Auto-open GitHub Issue on failure
         if: failure()

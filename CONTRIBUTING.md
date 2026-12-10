@@ -24,10 +24,10 @@ pnpm typecheck    # TypeScript type check (no emit)
 pnpm lint         # ESLint
 ```
 
-The plugin's Python test suites live under `plugins/launchpad/scripts/tests/`. Run them with:
+The plugin's Python test suites live in `plugins/launchpad-tests/` (`core/` and `adapters/`), beside the plugin rather than inside it, so they are never shipped to users. Run them with:
 
 ```bash
-cd plugins/launchpad/scripts
+cd plugins/launchpad-tests
 python3 -m pytest
 ```
 

@@ -17,7 +17,7 @@ Verify-or-refuse only. The lite helper checks both required files exist and exit
 
 ## Step 0.5: Autonomous-mode acknowledgment (BL-356)
 
-`/lp-ship` commits, pushes, opens PRs, and (when `config.yml` enables it) merges branches autonomously. Even when invoked directly (without going through `/lp-build`), the same authorization signal applies — `.launchpad/autonomous-ack.md` MUST exist.
+`/lp-ship` commits, pushes and opens PRs autonomously; it never merges. Even when invoked directly (without going through `/lp-build`), the same authorization signal applies: `.launchpad/autonomous-ack.md` MUST exist.
 
 Call `assert_autonomous_ack(repo_root)` from `${CLAUDE_PLUGIN_ROOT}/scripts/plugin_stack_adapters/autonomous_guard.py`. If it raises `AutonomousAckError` (shared base class — covers `AutonomousAckMissingError` when the file is absent AND `AutonomousAckUntrackedError` when the file exists on disk but is not tracked by git), surface `str(exc)` verbatim to the user and exit. The missing-file refuse-message embeds `AUTONOMOUS_ACK_DESCRIPTION` + `AUTONOMOUS_ACK_TEMPLATE` (starter template beginning with `# Autonomous Execution Acknowledgment`); the untracked-file refuse-message embeds copy-pasteable `git add` + `git commit` commands. Catching the base class ensures both subclasses are handled without enumerating them at every callsite (BL-356; round-4 review fix Codex P1 #2).
 
@@ -113,6 +113,8 @@ After Step 4 quality gates pass, run BOTH `/lp-review` passes sequentially. MAND
 2. **Blind pass.** Run `/lp-review --headless --no-context`.
 
 Both passes write to `.harness/todos/`; `.harness/review-summary.md` is overwritten by specialist and appended-to by blind.
+
+If the specialist pass returned the `Nothing to review:` line and `.harness/review-summary.md` has a `## Nothing to review` section, no review ran and there is nothing to ship. Report "Review not run: nothing in scope" in Step 8's report, never report the passes as completed or as passed, and stop before Step 5: write no commit message, commit, push or pull request.
 
 ### Auto-fix loop (max 3 rounds)
 

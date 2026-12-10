@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Compound Product - Execution Loop
 # Runs an AI coding agent repeatedly until all tasks in prd.json are complete.
-# Tool is configurable via config.json "tool" field: claude (default), codex, or gemini.
+# Tool is configurable via config.json "tool" field: claude (default) or codex.
 #
 # Usage: ./loop.sh [max_iterations]
 
@@ -79,14 +79,60 @@ for i in $(seq 1 $MAX_ITERATIONS); do
   echo "  Iteration $i of $MAX_ITERATIONS"
   echo "==============================================================="
 
-  # Invoke the configured AI tool (ai_run from lib.sh)
-  OUTPUT=$(cat "$PROMPT_FILE" | ai_run 2>&1 | tee /dev/stderr) || true
+  # Invoke the configured AI tool (ai_run from lib.sh). A failure on the first
+  # iteration means the CLI could not run in this permission mode (an older
+  # CLI, or a model or account without auto mode), so the loop stops instead
+  # of retrying the same command. Once an iteration has run, a failure is
+  # reported and the loop continues, as before.
+  if OUTPUT=$(cat "$PROMPT_FILE" | ai_run 2>&1 | tee /dev/stderr); then
+    AI_STATUS=0
+  else
+    AI_STATUS=$?
+  fi
+  if [ "$AI_STATUS" -ne 0 ]; then
+    if [ "$i" -eq 1 ]; then
+      echo "" >&2
+      echo "ERROR: $TOOL exited with status $AI_STATUS on the first iteration (permission mode: $PERMISSION_MODE). Its output is above." >&2
+      # In auto mode, suggest an update only when the CLI's argument parser
+      # rejected the auto-mode flag: one output line that names that flag and
+      # reports an unknown, unrecognized, unexpected or invalid option,
+      # argument or value, or an argument that "is invalid" (an older Claude
+      # Code that has --permission-mode but not the auto choice). Any other
+      # failure (a login, the network, a run that stopped partway) gets the
+      # check-the-CLI hint. Never suggest bypass here: it is an explicit
+      # opt-in, not a fix for a failed run. No grep -q in the pipe, so
+      # pipefail cannot turn a match into a failure.
+      if [ "$PERMISSION_MODE" = "auto" ]; then
+        if printf '%s\n' "$OUTPUT" \
+          | grep -iE -e "(unknown|unrecognized|unexpected|invalid) (option|argument|value)" -e "argument '[^']*' is invalid" \
+          | grep -E -e "--permission-mode|--approve-for-me" >/dev/null; then
+          echo "The $TOOL CLI did not accept auto mode. Update it to a version that supports auto mode, then run the loop again." >&2
+        else
+          echo "Check that the $TOOL CLI runs, is signed in and can reach its service, then run the loop again." >&2
+        fi
+      else
+        echo "Check that the $TOOL CLI runs and is signed in, then run the loop again." >&2
+      fi
+      exit "$AI_STATUS"
+    fi
+    echo "Iteration $i: $TOOL exited with status $AI_STATUS."
+  fi
 
   # Update Kanban board after each iteration
   "$SCRIPT_DIR/board.sh" --md "$PRD_FILE" "$PROJECT_ROOT/docs/tasks/board.md" || true
 
-  # Check for completion signal
-  if echo "$OUTPUT" | grep -q "<promise>COMPLETE</promise>"; then
+  # Check for completion signal. Only an iteration that succeeded can end
+  # the loop: a run that printed the marker and then failed is reported and
+  # the loop goes on, as for any other failed iteration. No grep -q in the
+  # pipe, so pipefail cannot turn a match into a failure.
+  HAS_MARKER=no
+  if printf '%s\n' "$OUTPUT" | grep -F -e "<promise>COMPLETE</promise>" >/dev/null; then
+    HAS_MARKER=yes
+  fi
+  if [ "$HAS_MARKER" = yes ] && [ "$AI_STATUS" -ne 0 ]; then
+    echo "Iteration $i printed the completion marker but exited with status $AI_STATUS, so it does not count as complete."
+  fi
+  if [ "$HAS_MARKER" = yes ] && [ "$AI_STATUS" -eq 0 ]; then
     echo ""
     echo "Compound Product completed all tasks!"
     echo "Completed at iteration $i of $MAX_ITERATIONS"

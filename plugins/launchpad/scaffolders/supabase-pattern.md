@@ -2,7 +2,7 @@
 stack: supabase
 pillar: Backend Managed
 type: curate
-last_validated: 2026-11-10
+last_validated: 2026-12-08
 scaffolder_command: supabase init (run by the user; see Scaffolder behavior)
 scaffolder_command_pinned_version: supabase-cli@3
 ---
@@ -35,7 +35,7 @@ Canonical layout:
 
 ```
 supabase/
-  config.toml         # created by `supabase init`
+  config.jsonc        # created by `supabase init` (CLI 3.4.0+; config.toml before)
   .gitignore          # created or extended by `supabase init` inside a git repo
 
 # created later, on first use of each feature (NOT by init):
@@ -64,23 +64,27 @@ Production-grade pattern adds:
 
 Version pins:
 
-- `supabase` CLI v3.x (3.1.x current; binary, or `pnpm add -D supabase`; v2
+- `supabase` CLI v3.x (3.5.x current; binary, or `pnpm add -D supabase`; v2
   stays on the npm `v2.stable` tag, 2.122.x)
-- `@supabase/supabase-js@2.114+` (JS client; 2.119 current; 2.114 is the floor
+- `@supabase/supabase-js@2.114+` (JS client; 2.120 current; 2.114 is the floor
   that `@supabase/ssr@0.12.7` declares as its peer dependency, `^2.114.0`)
 - `@supabase/ssr@0.12+` (SSR adapters for Next, Remix, etc.; still pre-1.0, so
   treat minor bumps as potentially breaking)
 - Local Postgres: the init template now sets `db.major_version = 17` (earlier
   CLI releases defaulted to `15`). It must match the remote database's major
   version (check with `SHOW server_version;`), and self-hosted defaults also
-  moved to Postgres 17 in 2026. A `config.toml` created by an older CLI may still
-  carry `15`.
+  moved to Postgres 17 in 2026. A config created by an older CLI may still
+  carry `15`. CLI 3.5.0 dropped Postgres 14: local stacks need 15 or newer.
 
 ## Scaffolder behavior
 
-`supabase init` writes `supabase/config.toml` and, inside a git repo, creates or
-extends `supabase/.gitignore` (the root `.gitignore` is not touched). It writes
-no IDE files unless `-i` is passed. It does NOT create `migrations/`,
+`supabase init` writes `supabase/config.jsonc` (CLI 3.4.0 and later; earlier
+releases wrote `supabase/config.toml`) and, inside a git repo, creates or
+extends `supabase/.gitignore` (the root `.gitignore` is not touched). The
+JSONC file starts with a `$schema` line; `supabase config convert --to toml`
+switches a project back to TOML, and the CLI reads either format. It writes no
+IDE files unless `-i` is passed, except that it adds the Supabase schema domain
+to an existing `.vscode/settings.json` (it never creates `.vscode/`). It does NOT create `migrations/`,
 `schemas/`, `functions/` or `seed.sql`; those appear on first use of each
 feature.
 
@@ -88,8 +92,9 @@ It is **non-interactive by default** in current CLI v3.x. The IDE-settings
 prompts ("Generate VS Code settings for Deno?", "Generate IntelliJ Settings for
 Deno?") are now opt-in behind `-i, --interactive`, and Deno IDE config moved to
 `supabase functions new`. This is the `no-prompts` flavor: invoke plain
-`supabase init` and do NOT pipe stdin answers. Flags: `--force` (overwrite an
-existing config.toml), `-i/--interactive`, `--use-orioledb`. Global escape
+`supabase init` and do NOT pipe stdin answers. Flags: `--force` (replace an
+existing config with a fresh `config.jsonc`, removing any `config.toml` or
+`config.json`), `-i/--interactive`, `--use-orioledb`. Global escape
 hatches if a future prompt appears: `--yes`, and `--agent yes|no` to override
 the CLI's AI-agent detection.
 
@@ -112,7 +117,8 @@ No lockfile from supabase init itself; lockfile from sibling Next.js install.
 
 ## Tier-1 detection signals
 
-- `supabase/config.toml` at repo root or under `supabase/`
+- `supabase/config.jsonc`, `supabase/config.json` or `supabase/config.toml`
+  (CLI 3.4.0+ writes JSONC; older projects keep TOML)
 - `supabase/migrations/` directory with `.sql` files
 - `supabase/schemas/` directory with `.sql` files (declarative workflow)
 - `package.json` with `@supabase/supabase-js` or `@supabase/ssr` in deps
@@ -128,8 +134,8 @@ No lockfile from supabase init itself; lockfile from sibling Next.js install.
   scaffolder wrapper (piped answers are never read). If a prompt ever reappears,
   use the global `--yes` flag. There is no `SUPABASE_INIT_*` env var; the
   init-related env vars are `SUPABASE_WORKDIR`, `SUPABASE_YES` (auto-accepts the
-  `-i` prompts) and `SUPABASE_EXPERIMENTAL_STACK` (opt-in experimental native
-  stack template).
+  `-i` prompts) and `SUPABASE_EXPERIMENTAL_STACK=1` (opt-in experimental local
+  stack, one per project, worktree or agent).
 - `supabase start` requires Docker running and ~3 GB free disk; first start
   pulls multi-GB images.
 - RLS is OFF by default on tables created via raw SQL migration; the CLI
@@ -149,7 +155,7 @@ No lockfile from supabase init itself; lockfile from sibling Next.js install.
   end of 2026. The publishable key is safe for client-side; the secret key
   BYPASSES RLS and must NEVER be exposed client-side.
 - Local stack auth emails go to Mailpit (http://localhost:54324) by default; not
-  real email delivery until configured. The `config.toml` section is
+  real email delivery until configured. The config section is
   `[local_smtp]` (renamed from `[inbucket]` in CLI 2.108.0; CLI v3 refuses to
   load a config that still has `[inbucket]`, so rename it before upgrading).
 - Edge Functions run on the Deno-based Supabase Edge Runtime. `npm:` specifiers,
@@ -157,6 +163,12 @@ No lockfile from supabase init itself; lockfile from sibling Next.js install.
 
 ## Version evolution
 
+- Supabase CLI 3.5.0 (2026-12-01): Postgres 14 no longer supported for local
+  stacks.
+- Supabase CLI 3.4.0 (2026-11-24): `supabase init` writes
+  `supabase/config.jsonc` instead of `config.toml`; existing projects are not
+  touched, and tools that look only for `config.toml` must also check
+  `config.jsonc` and `config.json`.
 - Supabase CLI v3 (2026-11-02; 3.1.0 on 2026-11-09): breaking major release.
   Database, `gen types` and `storage` commands target the local stack unless you
   pass `--remote`; commands that change a hosted project ask first and need
@@ -164,8 +176,8 @@ No lockfile from supabase init itself; lockfile from sibling Next.js install.
   pg-delta is the default diff engine, so `db diff` no longer reads
   `supabase/schemas/`; `[inbucket]` must be `[local_smtp]`; the separate
   `supabase-go` binary is gone. `--linked`, `--project-ref`, `--db-url`,
-  `--local` and `gen types --project-id` still work but are deprecated and go in
-  v4 (npm `next` is 4.0.0-next.10). Pin v2 with the `v2.stable` npm tag.
+  `gen types --project-id` still work but are deprecated, and `--local` does
+  nothing and warns; they go in v4 (npm `next` is 4.0.0-next.100). Pin v2 with the `v2.stable` npm tag.
 - Supabase CLI v2 (2024-2026): renamed many subcommands; declarative schema
   diffing improvements. `--no-verify-jwt` still exists on `functions deploy` and
   `functions serve`, but auth mode is now set at creation time via

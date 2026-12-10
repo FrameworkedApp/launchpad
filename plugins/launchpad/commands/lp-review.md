@@ -45,7 +45,7 @@ git diff --name-only origin/main...HEAD
 - Record `review_scope_mode = normal`, `review_diff_base = origin/main`, `review_head_identity = git rev-parse HEAD`, and `review_base_sha = git merge-base origin/main HEAD`
 - Set `review_commit_range = <review_base_sha>..HEAD` and record `review_commit_log` from `git log --format=fuller "$review_base_sha"..HEAD`; this exact merge-base-derived range matches the three-dot diff and is authoritative for claims auditing
 
-- In normal mode only (Step 1.A not triggered), run
+- In normal mode (local-base mode runs its own detection in Step 1.A, Case 2), run
   `set -o pipefail; git diff --name-only -z origin/main...HEAD | python3 "${CLAUDE_PLUGIN_ROOT}/scripts/db_change_detector.py" --null --repo-root .`.
   Store the JSON as `db_review`; set `db_changes = db_review.db_changes`.
   If the pipeline exits non-zero or its output does not parse as detector
@@ -65,7 +65,33 @@ Detection (run BEFORE the diff command above):
 ```bash
 HAS_HEAD=$(git rev-parse --verify HEAD >/dev/null 2>&1 && echo yes || echo no)
 HAS_REMOTE=$(git rev-parse --verify origin/main >/dev/null 2>&1 && echo yes || echo no)
+LOCAL_BASE=""
+LOCAL_BASE_REF=""
+if [ "$HAS_HEAD" = yes ] && [ "$HAS_REMOTE" = no ]; then
+  for b in "$(git config --get init.defaultBranch)" main master; do
+    [ -n "$b" ] || continue
+    ref="refs/heads/$b"
+    git rev-parse --verify --quiet "$ref" >/dev/null || continue
+    # The first branch that exists is the default branch; never fall through.
+    if git merge-base "$ref" HEAD >/dev/null 2>&1 \
+      && [ "$(git rev-list --count "$ref..HEAD")" -gt 0 ]; then
+      LOCAL_BASE=$b
+      LOCAL_BASE_REF=$ref
+    fi
+    break
+  done
+fi
 ```
+
+The local default branch is the first of `init.defaultBranch`, `main` and
+`master` that exists; later names are never tried. `LOCAL_BASE` is that branch
+when it shares history with HEAD and HEAD has commits it lacks; it stays empty
+on the default branch itself (even when an older `master` also exists), when
+no such branch exists, or when the branch has no merge base with HEAD (the
+working-tree review path then applies). `LOCAL_BASE_REF` is its full ref,
+`refs/heads/<LOCAL_BASE>`. Every git command below uses `$LOCAL_BASE_REF`, so a
+tag with the branch's name cannot stand in for the branch; `LOCAL_BASE` is
+only for the banner.
 
 **v2.1.5 round-5 fix (Codex P1-B):** The original BL-337 fix conflated `HAS_HEAD == no` and `HAS_REMOTE == no` into one branch with the same scope (untracked + staged-tracked). That's correct ONLY when there's no HEAD. For an existing-history repo missing only `origin/main` (e.g., a local-only repo, or a fork that hasn't fetched upstream yet), the conflated scope OMITS unstaged modifications to tracked files — which are exactly what the user wants reviewed locally. The two cases must branch separately:
 
@@ -79,13 +105,77 @@ HAS_REMOTE=$(git rev-parse --verify origin/main >/dev/null 2>&1 && echo yes || e
 
 **Case 2: `HAS_HEAD == yes` AND `HAS_REMOTE == no` (existing-history, no remote base):**
 
-- Scope = union of three sources:
+- **Local default branch first.** If `LOCAL_BASE` is set, review everything
+  the branch would add to it: its commits plus the staged, unstaged and
+  untracked changes, so a caller that stages before it reviews
+  (`/lp-commit`) has the staged changes reviewed. Set
+  `review_base_sha = git merge-base <LOCAL_BASE_REF> HEAD`, then:
+  - Scope: the union of `git diff --name-only <review_base_sha>` (the
+    working tree against the merge base, which covers the branch's commits
+    and the unstaged changes), `git diff --cached --name-only <review_base_sha>`
+    (the index against the merge base, so a change that is staged and then
+    undone in the working tree stays in scope), `git diff --cached --name-only HEAD`
+    (the index against HEAD: what the next commit changes, including a
+    staged revert that brings the branch back to the base),
+    `git diff --name-only` (the working tree against the index) and
+    `git ls-files --others --exclude-standard` (untracked files). List the
+    untracked files once and reuse that list below.
+  - Empty scope: if that scope lists no file (the branch's commits cancel
+    out and the tree is clean), apply the empty-scope rule below with the
+    line
+    `Nothing to review: origin/main is absent, the branch has no net changes against local <LOCAL_BASE>, and there are no staged, unstaged or untracked changes.`
+  - Diff for the agents: `git diff --no-ext-diff --no-color --no-textconv <review_base_sha>`
+    (the flags keep a user's external diff tool, color and textconv
+    settings out of the diff), and each untracked file as a new-file diff.
+    For each file whose staged copy differs from its working copy (listed
+    by `git diff --name-only`), also give the agents
+    `git diff --cached --no-ext-diff --no-color --no-textconv <review_base_sha> -- <file>`,
+    the version a commit would take. When
+    `git diff --cached --name-only HEAD` lists any file, also give the agents
+    `git diff --cached --no-ext-diff --no-color --no-textconv HEAD`, what the
+    next commit changes.
+    Send an untracked file that is binary or larger than 1 MiB to the
+    agents by name only, and list it under `## Coverage Limitations` in
+    the summary; the secret scan still reads it.
+  - Database detection, with Step 1's handling of the result (fail-open
+    included):
+    `set -o pipefail; { git diff --name-only -z <review_base_sha> && git diff --cached --name-only -z <review_base_sha> && git diff --cached --name-only -z HEAD && git diff --name-only -z && git ls-files --others --exclude-standard -z; } | python3 "${CLAUDE_PLUGIN_ROOT}/scripts/db_change_detector.py" --null --repo-root .`.
+  - Secret scan: Step 2's local-base mode.
+  - Banner: `[local-base] reviewing <N> files vs local <LOCAL_BASE>, uncommitted changes included (origin/main absent)`.
+  - Set `review_scope_mode = local-base`,
+    `review_diff_base = <review_base_sha>`, `review_head_identity` to
+    `working-tree` when the scope has staged, unstaged or untracked changes
+    and to `git rev-parse HEAD` otherwise,
+    `review_commit_range = <review_base_sha>..HEAD`, and `review_commit_log`
+    from `git log --format=fuller <review_base_sha>..HEAD`. When
+    `review_head_identity` is `working-tree`, also tell `lp-claims-auditor`
+    that the diff includes uncommitted changes that are outside
+    `review_commit_log`.
+  - Skip the rest of this case and the shared handling below.
+- Otherwise, scope = union of three sources:
   - `git diff --name-only HEAD` (unstaged modifications to tracked files — the case Codex P1-B flagged as missing)
   - `git diff --cached --name-only` (staged tracked files)
   - `git ls-files --others --exclude-standard` (untracked files)
 - The agent dispatch treats each scoped file as a normal diff vs `HEAD` (NOT a new-file diff) where the file is a tracked modification; new-file diff for untracked files. Mixed mode.
 - Banner: `[no-remote-base] reviewing <N> files vs HEAD + staged + untracked (origin/main absent)`
 - Set `review_scope_mode = no-remote-base`, `review_diff_base = HEAD`, `review_head_identity = working-tree`, `review_base_sha = git rev-parse HEAD`, `review_commit_range = working-tree-vs-HEAD`, and `review_commit_log = empty` because this fallback reviews the current staged, unstaged, and untracked bytes rather than the committed HEAD snapshot
+- **Nothing to review:** if that union is empty, apply the empty-scope rule
+  with the line
+  `Nothing to review: origin/main is absent, HEAD has no commits beyond a local main or master, and there are no staged, unstaged or untracked changes.`
+- **Empty-scope rule** (both Case 2 paths): print the line and stop before
+  Step 1.5. Dispatch no agents. Record the outcome so no caller reads an
+  earlier run's results as this one's: in default mode, delete the `.md`
+  files in `.harness/todos/`
+  (`find .harness/todos -maxdepth 1 -type f -name '*.md' -delete 2>/dev/null || true`,
+  which does not fail when nothing matches and does not follow a
+  symlinked folder) and overwrite `.harness/review-summary.md` with a
+  `## Nothing to review` section that holds that line; with
+  `--no-context`, append a `## --no-context (blind): nothing to review`
+  section that holds it. Leave `.harness/observations/` alone: it also
+  holds the deferred items `/lp-defer` writes, and a run that reviewed
+  nothing has no observations to replace them with. In headless mode
+  return that line as the result. Never report an empty scope as a clean
+  review.
 
 **Both cases share the post-scoping handling:**
 
@@ -124,7 +214,15 @@ fallback fired (`HAS_HEAD == no` OR `HAS_REMOTE == no`), the
 command that triggered the fallback in the first place. The flow MUST
 branch:
 
-- **Pre-first-commit mode** (`HAS_HEAD == no` OR `HAS_REMOTE == no`):
+- **Local-base mode** (`LOCAL_BASE` set): read the patterns from
+  `.launchpad/secret-patterns.txt`, then scan the added lines (`+` prefix)
+  of `git diff --no-ext-diff --no-color --no-textconv <review_base_sha>` (the working tree) and
+  of `git diff --cached --no-ext-diff --no-color --no-textconv <review_base_sha>` (the staged
+  copy, which is what a commit takes when it differs from the working
+  tree), and the full content of each untracked file in Step 1.A's scope. IF matches found: **HALT** and warn the user
+  with the specific file:line and matched pattern.
+- **Pre-first-commit mode** (`HAS_HEAD == no` OR `HAS_REMOTE == no`, with
+  `LOCAL_BASE` empty):
   Read patterns from `.launchpad/secret-patterns.txt`. For each file in
   the scoped set from Step 1.A (`--staged` or working-tree mode), read
   the FULL FILE CONTENT and scan it against the patterns (each line is
@@ -142,10 +240,19 @@ branch:
 ## Step 3: Dispatch Review Agents (parallel, all model: inherit)
 
 **Pre-filter (v2.1 Phase 6 §3.3 + DA3)**: before dispatch, narrow
-`resolved_review_agents` through `plugin_agent_scope_filter.filter_agents_by_stacks(
-resolved_review_agents, stacks, prevalidated_project_scopes=
-prevalidated_project_agent_scopes, raise_on_no_match=True)` where
-`stacks = plugin_config_loader.read_stacks(cwd)`.
+`resolved_review_agents` by running the filter script, which reads the
+persisted stacks itself and calls `filter_agents_by_stacks(agents, stacks,
+prevalidated_project_scopes=<project_scopes>, raise_on_no_match=True)`:
+
+```bash
+printf '%s' '{"agents": <resolved_review_agents as JSON>, "project_scopes": <prevalidated_project_agent_scopes as JSON>}' \
+  | python3 "${CLAUDE_PLUGIN_ROOT}/scripts/plugin-agent-scope-filter.py" --repo-root . --raise-on-no-match
+```
+
+It prints `{"stacks": [...], "agents": [...], "dropped": [...]}`; `agents` are
+the survivors and `dropped` feeds the partial-drop banner. Exit 3 means
+`NoMatchingAgentsError`; any other non-zero exit is an exception for the
+pass-through fallback.
 The filter drops agents whose `stack_scope` does not match any of the
 project's persisted stacks. Persisted scaffolders.yml keys such as `hono`
 or `next` are first mapped to canonical stack ids through the shared alias
@@ -154,16 +261,15 @@ stack still raises and takes the pass-through fallback. Step 4 (DB-only
 conditional), Step 4.5 (design and copy conditionals), and Step 4.6
 (document conditional) are NOT filtered. `/lp-review` has no Step 3.5.
 
-**All-stack-mismatch refusal:** catch
-`plugin_agent_scope_filter.NoMatchingAgentsError` before the broad fallback,
+**All-stack-mismatch refusal:** on exit 3 (`NoMatchingAgentsError`), before the broad fallback,
 persist `.harness/todos/configuration-no-stack-matching-review-agents.md` and a
 `## Review Failure` summary section using the same mode-aware lifecycle and P1
 frontmatter contract as Step 0, return a non-success command result, and HALT
 review. Name the configured roster and persisted stacks. Do NOT dispatch the
 full roster because that would re-enable stack-incompatible agents.
 
-**Pass-through fallback** (cycle-4 spec-flow P2-B): if the filter raises any
-other exception, catch broadly, log INFO with the exception type, and emit
+**Pass-through fallback** (cycle-4 spec-flow P2-B): if the filter exits with
+any other non-zero code, log INFO with the exception type it printed, and emit
 the FALLBACK banner to user-visible output:
 
 > ⚠ stack-filter unavailable (\<exception type\>); dispatching full
@@ -171,8 +277,8 @@ the FALLBACK banner to user-visible output:
 
 Then dispatch all input agents verbatim.
 
-**Partial-drop banner**: if the filter completes with non-empty
-`last_dropped_names()`, emit the PARTIAL-DROP banner:
+**Partial-drop banner**: if the filter completes with a non-empty
+`dropped` list, emit the PARTIAL-DROP banner:
 
 > ⚠ stack-filter dropped unknown names: \[\<name1\>, \<name2\>\];
 > dispatching M of N agents
@@ -323,6 +429,8 @@ Score each finding 0.00-1.00 using this rubric:
 | `.harness/observations/` (dir) | clear-and-write          | create-if-missing-else-append                                                  |
 | `.harness/review-summary.md`   | overwrite (v2.1.0)       | APPEND `## --no-context (blind) findings` section; create-fresh if file absent |
 
+An empty scope (Step 1.A, Case 2) writes only its `Nothing to review` outcome, as the empty-scope rule there says: default mode deletes the `.md` files in `.harness/todos/`, leaves `.harness/observations/` alone (it also holds `/lp-defer`'s deferred items) and overwrites the summary with a `## Nothing to review` section; `--no-context` appends its own section.
+
 Single-file vs directory artifacts have different "append" semantics — intentional. The summary file uses APPEND-section because a single file with multiple sections is the natural shape; directories use create-if-missing-else-append because each finding is a separate file.
 
 1. Clear `.harness/todos/` directory (remove all existing `.md` files — idempotent on retry)
@@ -420,5 +528,6 @@ When invoked with `--headless`, `/lp-review` behaves identically through Steps 0
 - Suppresses all interactive output (no progress messages, no user prompts)
 - Skips Step 7 (Report)
 - Returns silently — callers read `.harness/todos/` and `.harness/review-summary.md`
-- Used by: `/lp-harden-plan` (Step 3), `/lp-commit` (Step 2.5)
+- On an empty scope (Step 1.A, Case 2), returns the `Nothing to review:` line as its result instead; callers check for it before they read the todos
+- Used by: `/lp-commit` (Step 2.5) and `/lp-ship` (Step 4.6)
 - NOT used by: `/lp-build` (uses normal interactive mode for visibility)

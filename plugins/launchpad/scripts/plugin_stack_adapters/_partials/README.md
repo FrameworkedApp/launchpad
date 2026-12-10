@@ -10,7 +10,7 @@ multiple stack adapters can `{% include %}` or `{% from … import … %}`.
   "shared/private — not a stack adapter."
 - Stack-id enumeration code MUST filter `_*` paths to avoid treating
   `_partials/` as a phantom stack. See
-  `tests/test_lefthook_template_python_gates.py::test_partials_not_in_active_stack_enum`.
+  `plugins/launchpad-tests/core/test_lefthook_template_python_gates.py::test_partials_not_in_active_stack_enum`.
 
 ## Loader resolution
 

@@ -2,7 +2,7 @@
 stack: rails
 pillar: Backend MVC (Ruby)
 type: orchestrate
-last_validated: 2026-11-10
+last_validated: 2026-12-08
 scaffolder_command: rails new <path> --skip-git
 scaffolder_command_pinned_version: rails@8.1
 ---
@@ -15,7 +15,7 @@ Rails 8.1 is the canonical batteries-included Ruby web framework. The 2026 idiom
 ships **Solid Queue** + **Solid Cache** + **Solid Cable** as the default
 adapters (replacing Redis/Sidekiq/Memcached for jobs/cache/realtime in single-
 node deployments), **Hotwire** (Turbo + Stimulus) as the default frontend,
-**Propshaft** as the asset pipeline (Rails 8.1 removed the Sprockets generator
+**Propshaft** as the asset pipeline (Rails 8.0 removed the Sprockets generator
 option; only `-A/--skip-asset-pipeline` remains), and Ruby 3.4+ (hard floor:
 Rails 8.1 requires >= 3.2.0 and solid_cable 4.x requires >= 3.3.0, but Ruby 3.2
 is EOL and 3.3 is security-only).

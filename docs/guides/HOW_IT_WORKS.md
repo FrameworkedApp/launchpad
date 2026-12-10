@@ -1,6 +1,6 @@
 # How It Works
 
-LaunchPad is an agentic coding harness with two main layers under the hood: a **governance kernel** plus a **plugin for Claude Code and Codex** that ride together inside any repository. The kernel is the persistent substrate (`REPOSITORY_STRUCTURE.md` whitelist, `lefthook.yml` pre-commit gates, `.launchpad/config.yml`, `.harness/` runtime, `docs/architecture/` core docs) that survives between sessions; the plugin is the 45 slash commands, 40 sub-agents, and 16 skills that operate against the kernel. The kernel lets each agent run inherit the previous run's findings instead of starting cold; the plugin gives Claude Code or Codex the verbs to brainstorm, define, plan, build, review, ship, and learn.
+LaunchPad is an agentic coding harness with two main layers under the hood: a **governance kernel** plus a **plugin for Claude Code and Codex** that ride together inside any repository. The kernel is the persistent substrate (`REPOSITORY_STRUCTURE.md` whitelist, `lefthook.yml` pre-commit gates, `.launchpad/config.yml`, `.harness/` runtime, `docs/architecture/` core docs) that survives between sessions; the plugin is the 41 slash commands, 40 sub-agents, and 14 skills that operate against the kernel. The kernel lets each agent run inherit the previous run's findings instead of starting cold; the plugin gives Claude Code or Codex the verbs to brainstorm, define, plan, build, review, ship, and learn.
 
 Brownfield projects pick up the kernel by adding the plugin to an existing repo and running `/lp-define`, while greenfield projects materialize the kernel from scratch through the four-command v2.0 pipeline (`/lp-brainstorm` → `/lp-pick-stack` → `/lp-scaffold-stack` → `/lp-define`). Both paths converge on the same operating model. For the framing of why this works, see [README.md](../../README.md). For the day-to-day pipeline below, read on.
 
@@ -154,7 +154,7 @@ Every run ends with a short disclosure of which differences below applied to it.
 
 ### What is verified on Codex
 
-As of September 19, 2026, verification has run on a real Codex `0.154.0-alpha.6.2` installation, from its command line in non-interactive `codex exec` sessions. On December 3, 2026, the release install and `help` checks passed for v2.6.0 on Codex `0.171.0-alpha.13.2`; the other rows below were not rerun.
+As of September 19, 2026, verification has run on a real Codex `0.154.0-alpha.6.2` installation, from its command line in non-interactive `codex exec` sessions. On December 3, 2026, the release install and `help` checks passed for v2.6.0 on Codex `0.171.0-alpha.13.2`. On December 9, 2026, they passed for v2.8.0 on Codex `0.173.0-alpha.4.1`, installed from commit `c249ea6`: the plugin installed and was listed as enabled, `help` listed all 41 commands, and its command inventory matched the installed files. The other rows below were not rerun.
 
 | Command                     | Result on Codex                                                                                                                                |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -170,9 +170,9 @@ Last checked September 19, 2026, against Codex `0.154.0-alpha.6.2` and Claude Co
 - **Sub-agent tool restrictions are advisory.** Claude Code enforces each agent's tool list. Codex does not: a review specialist is told it is read-only, but the host will not stop it from writing. Run review and PR-comment workflows in the `workspace-write` sandbox with approvals on, never with `--dangerously-bypass-approvals-and-sandbox`.
 - **Project hooks do not run.** The hooks LaunchPad writes to `.claude/settings.json`, including the hook layer of [three-layer merge prevention](#three-layer-merge-prevention), are Claude Code hooks. On Codex the command-level refusal and GitHub branch protection still apply; the hook layer does not. Codex-native hooks are not shipped yet.
 - **Specialist dispatch.** Specialists run concurrently when Codex allows it and one after another otherwise. The run says which mode it used and names any specialist that failed or timed out. A failed specialist is never counted as a pass.
-- **Compound loop.** The loop can drive Codex by setting `"tool": "codex"` in `scripts/compound/config.json`. It was not tested on Codex, and it runs Codex with approvals and the sandbox bypassed, the same unattended posture as the Claude Code loop.
+- **Compound loop.** The loop can drive Codex by setting `"tool": "codex"` in `scripts/compound/config.json`. It was not tested on Codex. By default it runs `codex exec --approve-for-me`, which sends approvals to Codex's automatic review; only with `"permissionMode": "bypass"` in the same file does it run Codex with approvals and the sandbox bypassed. See [Compound loop permission mode](#compound-loop-permission-mode).
 - **Surfaces.** The command line was verified in `codex exec` sessions. The desktop app runs the same engine and reads the same plugin configuration, and as of September 20, 2026, LaunchPad installed through the marketplace loads and runs there. The interactive terminal session has not been verified. OpenAI's documentation says the IDE extension does not support plugins.
-- **Entries Codex generates itself.** Codex may list a few small LaunchPad commands as `launchpad:source-command-*`. Codex creates these on its own; they skip the router, so a nested `/lp-` command inside one may not resolve. Use `$launchpad:lp <command>`. Codex `0.169.1` created none in the November 25, 2026 check.
+- **Entries Codex generates itself.** Codex may list a few small LaunchPad commands as `launchpad:source-command-*`. Codex creates these on its own; they skip the router, so a nested `/lp-` command inside one may not resolve. Use `$launchpad:lp <command>`. Codex `0.169.1` created none in the November 25, 2026 check. In the December 9, 2026 check, Codex `0.173.0-alpha.4.1` listed entries for `hydrate`, `kickoff` and `triage` in the model-visible prompt input (`codex debug prompt-input`).
 
 ---
 
@@ -290,7 +290,7 @@ Run /help to see what slash commands are now available, or
 
 Concrete numbers (path counts, last-run timestamps) come from `scaffold-receipt.json.tier1_governance_summary`, which `/lp-scaffold-stack` populates during the receipt-sealed step.
 
-**Brownfield variant**, when `/lp-define` runs in an existing repo (first install on a brownfield project, or a re-run after code changes). Same five components, but each line uses "verified" rather than "installed" wording, and the values are sourced from filesystem-only detection rather than the receipt. The panel signals "all gates green" rather than a fresh installation event.
+**Brownfield variant**, when `/lp-define` runs in an existing repo (first install on a brownfield project, or a re-run after code changes). Same five components, each reported from what is on disk after the run rather than from the receipt. A gate whose files are absent, for example because you declined the infrastructure prompt, reads "not installed" or "not created", with how to add it; the panel never claims a gate it did not find.
 
 **Telemetry-disabled variant**, when `.launchpad/config.yml` has `telemetry: off`, the two telemetry lines collapse to a single `Telemetry: disabled` line. Both greenfield and brownfield variants honor this.
 
@@ -392,7 +392,7 @@ Stack detection runs deterministically: the output is sorted alphabetically for 
 
 ### Copy workflow
 
-For public-facing pages, `/lp-shape-section` prompts to create page copy via the `web-copy` skill (if installed). Copy informs design, not the other way around.
+For public-facing pages, `/lp-shape-section` prompts to create page copy via the `web-copy` skill (if installed). Copy informs design, not the other way around. `/lp-plan` Step 2a loads it: the section spec's `## Copy`, `## Copy Brief` or `## Content` section first, then `docs/growth/copy/<section>.md` when that file exists (the page copy Growth Toolkit writes). Step 2c runs the copy review agents listed in `review_copy_agents`.
 
 ---
 
@@ -416,12 +416,11 @@ Reads the section spec's YAML frontmatter `status:` field and routes:
 
 Runs before planning so the plan incorporates concrete design decisions. UI detection parses the section spec for UI keywords (component, page, layout, modal, form, dashboard, etc.) and file references containing `apps/web/` or `packages/ui/`. The user can always skip design, setting status to `"design:skipped"`.
 
-| Sub-step                        | What happens                                                                                                                                                                                                                                                                                                                                                                                    |
-| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **2a, Autonomous first draft**  | Loads design skills (`frontend-design`, `web-design-guidelines`, `responsive-design`) and copy context. Builds UI components following design system tokens, opens browser (agent-browser or Playwright), screenshots and self-evaluates for 3–5 auto-cycles via `design-iterator`. Presents first draft with live localhost URL.                                                               |
-| **2b, Interactive refinement**  | User gives feedback; dispatches `design-iterator` (one change per iteration). Supports Figma sync (`figma-design-sync`), systematic polish (`/lp-design-polish`) and hand edits on a design canvas (`/lp-design-canvas`).                                                                                                                                                                       |
-| **2c, Design review and audit** | Runs `/lp-design-review` first (8 design + 4 tech dimensions, AI slop detection), then in parallel: `design-ui-auditor` (5 checks), `design-responsive-auditor` (6 checks), `design-alignment-checker` (14 dimensions), `design-implementation-reviewer` (Figma or canvas export comparison, conditional), `/lp-copy-review` (dispatches `review_copy_agents`). Re-audit cap: 3 cycles maximum. |
-| **2d, Walkthrough recording**   | Optional `/lp-feature-video`, captures screenshots, stitches into MP4+GIF, uploads via rclone or imgup.                                                                                                                                                                                                                                                                                         |
+| Sub-step                        | What happens                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **2a, Autonomous first draft**  | Loads design skills (`frontend-design`, `web-design-guidelines`, `responsive-design`) and the copy (see [Copy workflow](#copy-workflow)). Builds UI components following design system tokens, opens browser (agent-browser or Playwright), screenshots and self-evaluates for 3–5 auto-cycles via `design-iterator`. Presents first draft with live localhost URL.                                                                     |
+| **2b, Interactive refinement**  | User gives feedback; dispatches `design-iterator` (one change per iteration). Supports Figma sync (`figma-design-sync`), systematic polish (`/lp-design-polish`) and hand edits on a design canvas (`/lp-design-canvas`).                                                                                                                                                                                                               |
+| **2c, Design review and audit** | Runs `/lp-design-review` first (8 design + 4 tech dimensions, AI slop detection), then in parallel: `design-ui-auditor` (5 checks), `design-responsive-auditor` (6 checks), `design-alignment-checker` (14 dimensions), `design-implementation-reviewer` (Figma or canvas export comparison, conditional), the copy agents in `review_copy_agents` (one line and no dispatch when the roster is empty). Re-audit cap: 3 cycles maximum. |
 
 ### Step 3: Plan
 
@@ -502,6 +501,7 @@ Multi-agent code review with confidence-based false-positive suppression.
 - Detects database changes for Prisma, Drizzle, Supabase, Rails, Alembic, Django and plain SQL by reading project files as text, never by running project config. The database agents receive the detected tool, schema paths and migration folders. If detection fails, they review the raw diff and the summary records it
 - `lp-claims-auditor` checks factual claims in commit messages, the PR body, doc comments, test names and READMEs against the exact commit range under review
 - Document agents such as `lp-document-truth` run only when both `review_document_agents` and `review_document_artifacts` are set. A configured roster with no matching files is reported as a P1 configuration finding
+- Reviews `origin/main...HEAD`. With no `origin/main`, it reviews the branch against the local default branch (`init.defaultBranch`, then `main`, then `master`) when HEAD has commits it lacks, together with the staged, unstaged and untracked changes, and otherwise those changes alone. Without a remote, when there is nothing to review it says so, clears the previous run's findings and writes a "Nothing to review" summary; that empty scope is never reported as a clean review, and `/lp-commit` and `/lp-ship` report that no review ran and stop, since there is nothing to commit or ship
 - Pre-dispatch secret scan on added lines using `.launchpad/secret-patterns.txt`
 - Confidence scoring (0.00–1.00) per finding. Threshold: **0.60**. Findings below threshold are suppressed with audit trail in `.harness/review-summary.md`
 - Boosters: multi-agent agreement (+0.10), security concerns (+0.10), P1 floor (minimum 0.60)
@@ -602,15 +602,11 @@ Before writing over a frame already on the canvas, the command reads it back and
 | `/lp-regenerate-backlog`  | Regenerate `docs/tasks/BACKLOG.md` from deferred observations and section registry                                                                                                                                                        |
 | `/lp-design-review`       | 8-design + 4-tech dimension quality audit with AI slop detection                                                                                                                                                                          |
 | `/lp-design-polish`       | Pre-ship refinement pass for alignment, spacing, copy, interaction states                                                                                                                                                                 |
-| `/lp-copy`                | Reads copy brief from section spec, provides copy context for design builds                                                                                                                                                               |
-| `/lp-copy-review`         | Dispatches copy review agents from `review_copy_agents`                                                                                                                                                                                   |
-| `/lp-feature-video`       | Records design walkthrough: screenshots → MP4+GIF via ffmpeg → upload via rclone/imgup                                                                                                                                                    |
 | `/lp-resolve-pr-comments` | Batch-resolves unresolved PR review comments with parallel agents                                                                                                                                                                         |
 | `/lp-update-spec`         | Scans all spec files for gaps, TBDs, cross-file inconsistencies                                                                                                                                                                           |
 | `/lp-hydrate`             | Session bootstrapping with minimal context                                                                                                                                                                                                |
 | `/lp-research-codebase`   | Two-wave research → `docs/reports/` (input for `/lp-inf`)                                                                                                                                                                                 |
 | `/lp-create-agent`        | Create a new agent or convert an existing skill into an agent                                                                                                                                                                             |
-| `/lp-memory-report`       | Update session memory files and create a detailed session report                                                                                                                                                                          |
 | `/lp-rea-study`           | Study one part of an existing web page with REA and a browser tool, and write a reference blueprint to `docs/ui/references/` that `/lp-shape-section` and `/lp-plan` build from in your design system                                     |
 | `/lp-design-canvas`       | Put the design system or a section's first draft on a Claude Design or Paper canvas, then read your hand edits back into `DESIGN_SYSTEM.md` or the section's code                                                                         |
 | `/lp-design-onboard`      | Design onboarding flows, empty states, first-time user experiences (invoked from `/lp-plan` Step 2b when relevant)                                                                                                                        |
@@ -703,7 +699,7 @@ These are the files that define how the project behaves, the control plane every
 | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `.launchpad/config.yml`          | Harness config: `commands`, `paths`, `pipeline`, `audit`                                                                                           |
 | `.launchpad/agents.yml`          | Agent roster (7 keys: review, review_db, review_design, review_copy, harden_plan, harden_plan_conditional, harden_document) + `protected_branches` |
-| `scripts/compound/config.json`   | Pipeline settings: max iterations, branch prefix, quality checks, AI tool (self-host only)                                                         |
+| `scripts/compound/config.json`   | Pipeline settings: max iterations, branch prefix, quality checks, AI tool, permission mode (self-host only)                                        |
 | `turbo.json`                     | Turborepo task pipeline: build, dev, lint, test, typecheck (self-host only)                                                                        |
 | `lefthook.yml`                   | Pre-commit hooks                                                                                                                                   |
 | `.github/codex-review-prompt.md` | Codex review instructions with P0–P3 severity format (self-host only)                                                                              |
@@ -833,19 +829,24 @@ Other CI-relevant env vars live in the [Environment variables](#environment-vari
 - Monitor the first few autonomous runs to understand agent behavior.
 - Verify `.env.local` is in `.gitignore` before committing anything.
 
-### Autonomous permission flags
+### Compound loop permission mode
 
-The compound scripts bypass interactive approval prompts to enable unattended operation:
+The compound loop runs the agent CLI named by `"tool"` (`claude` or `codex`; any other value stops the loop with a message) in `scripts/compound/config.json` without a person at the prompt. `"permissionMode"` in the same file decides how much that CLI may do on its own:
 
-| Tool        | Flag                             |
-| ----------- | -------------------------------- |
-| Claude Code | `--dangerously-skip-permissions` |
+| `tool`   | `auto` (the default, also when the key is absent) | `bypass` (opt-in)                                       |
+| -------- | ------------------------------------------------- | ------------------------------------------------------- |
+| `claude` | `claude --permission-mode auto --print`           | `claude --dangerously-skip-permissions --print`         |
+| `codex`  | `codex exec --approve-for-me`                     | `codex exec --dangerously-bypass-approvals-and-sandbox` |
+
+Auto mode lowers risk and is not a guarantee. Claude Code's auto mode is classifier-based with no sandbox: the agent can still edit files, read the keys the loop exports from `.env.local` and push branches under your login. Codex's `--approve-for-me` runs in Codex's workspace-write sandbox and routes approval requests through automatic review. With no prompt host, an action auto mode would ask about is refused and the run continues, so a run can finish with work left undone. Claude Code needs a version and model that support auto mode ([permission modes](https://code.claude.com/docs/en/permission-modes)).
+
+To opt into bypass, which skips every permission check, set `"permissionMode": "bypass"` in `scripts/compound/config.json`. Any value other than `auto` or `bypass` stops the loop with a message. Each run logs one line naming the tool and the mode. `/lp-bootstrap` adds the key to an existing `config.json` and replaces an unedited `lib.sh`; an edited `lib.sh` keeps its old behavior until you refresh it.
 
 ### Recommended companion: Destructive Command Guard (dcg)
 
-The `--dangerously-skip-permissions` flag is what enables unattended operation, but it also removes the human prompt that would normally catch destructive shell commands. LaunchPad's built-in `PreToolUse` hook covers `gh pr merge`, `git merge main/master`, `git push --force`, push to `main`, and `gh pr review --approve`, but it does NOT cover `rm -rf`, `git reset --hard`, `git clean -fdx`, `DROP TABLE`, `chmod -R`, or other destructive patterns.
+Bypass removes the human prompt that would normally catch destructive shell commands, and auto mode's classifier can still let one through. This repository's own `PreToolUse` hook (`.claude/hooks/block-merges.sh`, not installed by the plugin) covers `gh pr merge`, `git merge main/master`, `git push --force`, push to `main`, and `gh pr review --approve`, but it does NOT cover `rm -rf`, `git reset --hard`, `git clean -fdx`, `DROP TABLE`, `chmod -R`, or other destructive patterns.
 
-[Destructive Command Guard (dcg)](https://github.com/Dicklesworthstone/destructive_command_guard) by [@Dicklesworthstone](https://github.com/Dicklesworthstone) is a third-party Rust binary that registers as a `PreToolUse` hook on the `Bash` tool and blocks recognized destructive operations before they execute. **It is strongly recommended for any unattended `/lp-build` run.**
+[Destructive Command Guard (dcg)](https://github.com/Dicklesworthstone/destructive_command_guard) by [@Dicklesworthstone](https://github.com/Dicklesworthstone) is a third-party Rust binary that registers as a `PreToolUse` hook on the `Bash` tool and blocks recognized destructive operations before they execute. **It is strongly recommended for any unattended `/lp-build` run, most of all when the loop runs in bypass.**
 
 Install path:
 
@@ -908,7 +909,7 @@ Seeded by `/lp-define` with stack-aware defaults. Keys:
 review_agents: # Dispatched by /lp-review (always)
 review_db_agents: # Dispatched when database schema or migration files change
 review_design_agents: # Dispatched when design artifacts exist
-review_copy_agents: # Dispatched by /lp-copy-review (downstream populates)
+review_copy_agents: # Dispatched by /lp-plan Step 2c and /lp-review (downstream populates)
 review_document_agents: # Dispatched by /lp-review when non-empty (downstream populates)
 review_document_artifacts: # Repo-relative globs passed to document agents
 harden_plan_agents: # Dispatched by /lp-harden-plan (both intensities)
@@ -965,6 +966,10 @@ The plugin cache at `~/.claude/plugins/cache/frameworked/launchpad/<version>/` i
 **Codex review never runs on PRs.** Add `OPENAI_API_KEY` to GitHub repository secrets (Settings → Secrets and variables → Actions). The Codex job skips silently if the secret is absent.
 
 **`/lp-test-browser` reports no browser tool.** Install agent-browser (`npm install -g agent-browser && agent-browser install`) or ensure Playwright MCP is configured.
+
+**The loop stops after its first iteration with "exited with status".** The agent CLI failed before an iteration ran. Its own message is printed above the error, followed by a hint. In auto mode, when that message shows the CLI rejected the auto-mode flag (an older CLI), the hint is to update the CLI; otherwise it is to check that the CLI runs, is signed in and can reach its service. Bypass mode is an opt-in for running without permission checks, not a fix for a failed start.
+
+**The loop finished but changed nothing.** In auto mode the agent CLI refused every action it would have asked about: auto mode is unavailable (an unsupported model, or turned off by an administrator) or it declined the work. Check the loop's log line, which names the tool and the permission mode. Update Claude Code or change the model, or opt into bypass as [Compound loop permission mode](#compound-loop-permission-mode) describes.
 
 **Loop exits early.** Check `scripts/compound/progress.txt`. Common causes: tasks too large, quality checks failing repeatedly, context overflow. Break large tasks into smaller ones.
 

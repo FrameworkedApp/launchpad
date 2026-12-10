@@ -2,7 +2,7 @@
 stack: django
 pillar: Backend Python
 type: curate
-last_validated: 2026-11-10
+last_validated: 2026-12-08
 scaffolder_command: django-admin startproject <name> (run by the user; curate until BL-238)
 scaffolder_command_pinned_version: django@6.1+
 ---
@@ -137,8 +137,9 @@ Django does NOT create a lockfile of its own; `uv.lock` materializes from
 
 ## Version evolution
 
-- Django 6.1.3 (2026-11-03, current stable): current 6.1 patch line; adds
-  Python 3.15 support.
+- Django 6.1.4 (2026-12-02, current stable): security release fixing two
+  high-severity issues.
+- Django 6.1.3 (2026-11-03): adds Python 3.15 support.
 - Django 6.0 (2025-12-03): built-in Tasks/background-jobs
   framework (`django.tasks`, `TASKS` setting); template partials
   (`{% partialdef %}`); built-in CSP (`ContentSecurityPolicyMiddleware`,

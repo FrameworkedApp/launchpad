@@ -54,7 +54,7 @@ Honest gaps. You own these. The harness will not silently fix them, and a future
 
 - **Runaway resource consumption.** `max_iterations: 25` caps loop length but does not cap cumulative compute spend or token usage. A loop that completes in 25 iterations of expensive work still bills you for 25 iterations.
 
-- **`--dangerously-skip-permissions`.** The compound automation scripts pass this flag to Claude Code so the loop can run unattended. The flag does what it says: it skips the per-tool permission prompt that would otherwise let you reject a destructive action. _This is the single biggest gap, and the next section is dedicated to closing it._
+- **The compound loop's permission mode.** By default the compound loop runs the agent CLI in its own auto mode (`"permissionMode": "auto"` in `scripts/compound/config.json`). Auto mode lowers risk and is not a guarantee. Claude Code's auto mode is classifier-based with no sandbox: its classifier can still allow a harmful action, and the agent can edit files, read the keys the loop exports and push branches under your login. Codex's runs in its workspace-write sandbox and routes approval requests through automatic review. If you set `"permissionMode": "bypass"`, the loop passes `--dangerously-skip-permissions` to Claude Code (or `--dangerously-bypass-approvals-and-sandbox` to Codex, which also turns off Codex's sandbox), which skips every permission prompt that would otherwise let you reject a destructive action. _Under bypass this is the single biggest gap, and the next section is dedicated to closing it._
 
 - **Destructive shell commands beyond the merge hook.** The built-in `block-merges.sh` hook covers `gh pr merge` (except on Dependabot pull requests), pull request merges through the GitHub API, `git merge main`, `git push --force`, push to `main`, and `gh pr review --approve`. It does **not** block `rm -rf`, `git reset --hard`, `git clean -fdx`, `DROP TABLE`, `chmod -R`, or arbitrary destructive shell commands. The next section recommends a tool that does.
 
@@ -62,7 +62,7 @@ Honest gaps. You own these. The harness will not silently fix them, and a future
 
 ## Recommended companion: Destructive Command Guard (dcg)
 
-Because LaunchPad ships `--dangerously-skip-permissions` for unattended operation, we strongly recommend pairing it with a pattern-based shell-command guard. The one we recommend is [Destructive Command Guard (dcg)](https://github.com/Dicklesworthstone/destructive_command_guard) by [@Dicklesworthstone](https://github.com/Dicklesworthstone).
+If you opt the compound loop into bypass, we strongly recommend pairing LaunchPad with a pattern-based shell-command guard; under auto mode it is still useful, because a classifier can miss a destructive command. The one we recommend is [Destructive Command Guard (dcg)](https://github.com/Dicklesworthstone/destructive_command_guard) by [@Dicklesworthstone](https://github.com/Dicklesworthstone).
 
 ### What dcg does
 
@@ -79,7 +79,7 @@ The full pattern list lives in dcg's repository and is updated as new destructiv
 
 ### Why we recommend it
 
-LaunchPad's threat model assumes the agent will sometimes propose a destructive command — whether through prompt injection, model error, or genuinely needing to clean up. Without `--dangerously-skip-permissions` you would catch each one at the prompt. With it, you would not. `dcg` is the layer that catches the categories of commands a human would have caught at the prompt, without putting the prompt back.
+LaunchPad's threat model assumes the agent will sometimes propose a destructive command, whether through prompt injection, model error, or genuinely needing to clean up. With a person at the prompt you would catch each one there. Under bypass, nothing does; under auto mode, a classifier decides. `dcg` is the layer that catches the categories of commands a human would have caught at the prompt, without putting the prompt back.
 
 `dcg` is _not_ a complete solution. It is pattern-based, so a sufficiently novel destructive command can slip through. But it raises the bar from "anything goes" to "nothing on the known-bad list goes," and the known-bad list covers the cases that have caused real damage in real autonomous runs.
 
@@ -112,7 +112,7 @@ Especially for non-coders shipping real software with LaunchPad:
 
 Please do not file security issues publicly.
 
-Use GitHub Private Vulnerability Reporting:
+For general support, email support@frameworked.app. Report vulnerabilities only through GitHub Private Vulnerability Reporting, never by email:
 
 1. Open the **Security** tab of this repository.
 2. Click **Advisories → Report a vulnerability**.

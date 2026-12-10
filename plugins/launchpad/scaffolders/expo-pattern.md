@@ -2,7 +2,7 @@
 stack: expo
 pillar: Frontend Mobile (RN)
 type: orchestrate
-last_validated: 2026-11-10
+last_validated: 2026-12-08
 scaffolder_command: npx create-expo-app@latest --yes --no-agents-md --template default@sdk-58
 scaffolder_command_pinned_version: create-expo-app@5.0.0 (compat shim for create-expo, Expo SDK 58)
 ---
@@ -48,7 +48,7 @@ Canonical layout from `create-expo-app --template default@sdk-58`:
 
 Version pins:
 
-- `expo@~58.0.x`
+- `expo@~58.1.x`
 - `react@19.3.x` (Expo SDK 58 baseline; use Expo's pin, not npm latest)
 - `react-native@0.88.x` (Expo SDK 58 baseline)
 - `expo-router@~58.0.x`
@@ -142,8 +142,8 @@ expo install react-dom react-native-web @expo/metro-runtime`.
   `CLAUDE.md`. Pass `--no-agents-md` so they do not collide with
   harness-authored files.
 - Expo Go on the App Store / Play Store reaches the stores weeks after each new
-  SDK, so it lags at launch (SDK 58 shipped 2026-10-15; the store Expo Go that
-  followed supports only SDK 58). Plan on a development build (`expo-dev-client`)
+  SDK, so it lags at launch (SDK 58 shipped 2026-10-15, and Expo's SDK 58
+  changelog says the next store Expo Go supports only SDK 58). Plan on a development build (`expo-dev-client`)
   or `eas go` rather than Expo Go.
 
 ## Version evolution

@@ -1,6 +1,6 @@
 # LaunchPad Skills Index
 
-A user-facing reference for all 16 installed skills in LaunchPad. Each skill is a reusable workflow that Claude Code executes when triggered by a slash command, agent, or natural language.
+A user-facing reference for all 14 installed skills in LaunchPad. Each skill is a reusable workflow that Claude Code executes when triggered by a slash command, agent, or natural language.
 
 ---
 
@@ -40,15 +40,6 @@ Domain-specific best-practice rulesets loaded conditionally by planning and impl
 | --- | ------------------------- | ----------- | -------------------------------------------------------------------- | ---------------------------------- |
 | 13  | **react-best-practices**  | Methodology | React/Next.js patterns (70 rules, 9 categories, + 9 reference files) | `/lp-pnf`, `/lp-inf` (conditional) |
 | 14  | **stripe-best-practices** | Methodology | Stripe integration patterns (+ 3 reference files + 1 eval)           | `/lp-pnf`, `/lp-inf` (conditional) |
-
-### Utility Skills
-
-Standalone tools loaded by specific commands for file management and media workflows.
-
-| #   | Skill      | Category | Description                                      | Loaded By           |
-| --- | ---------- | -------- | ------------------------------------------------ | ------------------- |
-| 15  | **rclone** | Utility  | Cloud file management (S3, R2, B2, GDrive, etc.) | `/lp-feature-video` |
-| 16  | **imgup**  | Utility  | Lightweight image hosting for quick sharing      | `/lp-feature-video` |
 
 ---
 
@@ -172,24 +163,6 @@ Stripe integration patterns enforcing Checkout Sessions over raw PaymentIntents,
 - **Loaded By:** `/lp-pnf`, `/lp-inf` (loaded conditionally when task involves Stripe)
 - **Interconnections:** Enforced during implementation and reviewed during `/lp-review`.
 
-### Utility Skills
-
-#### 15. rclone
-
-Cloud file management using rclone. Covers setup checking, installation, remote configuration (S3, R2, B2, GDrive, Dropbox), common operations (copy, sync, ls, move), large file handling, and verification.
-
-- **Key Outputs:** Uploaded/synced files on cloud storage
-- **Loaded By:** `/lp-feature-video`
-- **Interconnections:** Used by `feature-video` command for uploading recorded video assets.
-
-#### 16. imgup
-
-Lightweight image hosting for quick sharing. Uploads screenshots and small files to public hosting services (pixhost, catbox, imagebin, beeimg) without cloud provider setup. Returns public URLs for embedding in markdown.
-
-- **Key Outputs:** Public image URLs
-- **Loaded By:** `/lp-feature-video`
-- **Interconnections:** Alternative to `rclone` for quick image sharing without cloud provider configuration.
-
 ---
 
 ## Skill Relationship Map
@@ -209,7 +182,6 @@ Lightweight image hosting for quick sharing. Uploads screenshots and small files
                     │
                     └──→ /lp-review ──→ /lp-commit ──→ /lp-ship
                                                               │
-/lp-feature-video ──→ rclone + imgup                            │
                                                               ▼
 /lp-learn ──→ compound-docs                                   PR + CI
 

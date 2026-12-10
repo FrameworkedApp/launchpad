@@ -490,7 +490,7 @@ Add `cloudflare-workers` entry to `scaffolders.yml` (orchestrate, pure-headless 
 
 **Notes**
 
-See [`ROADMAP.md`](../../ROADMAP.md#v22) for the full deferred-stacks list. Telemetry from `/lp-memory-report --v2-pipeline` after v2.0 ship may surface additional demand signal.
+See [`ROADMAP.md`](../../ROADMAP.md#v22) for the full deferred-stacks list. The pipeline telemetry JSONL files under `.harness/observations/` (read directly; no aggregator ships) may surface additional demand signal after v2.0 ship.
 
 #### BL-101 - v2.2.x: Restore `tauri` to scaffolders.yml + add desktop-tauri category-pattern
 
@@ -614,7 +614,7 @@ Local-only telemetry's 4 health signals (acceptance ≥60%, completion ≥80%, t
 
 **Desired Behavior**
 
-Run `/lp-memory-report --v2-pipeline --since 2026-04-30` (replace date with actual ship date). Capture findings in `.harness/observations/v2-postship-day-30.md` answering:
+Read the `.harness/observations/v2-pipeline-*.jsonl` records since 2026-04-30 (replace date with actual ship date) directly; no aggregator ships. Capture findings in `.harness/observations/v2-postship-day-30.md` answering:
 
 - Did the pipeline complete without intervention on each run?
 - Did anything surprise me (manual edits to `scaffold-decision.json`, unexpected `/lp-define` output, dev server slow)?
@@ -643,7 +643,7 @@ Same as BL-200, with `--diff-from .harness/observations/v2-postship-day-30.md` t
 
 **Desired Behavior**
 
-Run `/lp-memory-report --v2-pipeline --since <ship-date> --diff-from .harness/observations/v2-postship-day-30.md`. Capture findings in `.harness/observations/v2-postship-day-60.md`. If N has crossed 10 by day 60, numeric thresholds become applicable.
+Read the `.harness/observations/v2-pipeline-*.jsonl` records since <ship-date> directly (no aggregator ships) and compare them with `.harness/observations/v2-postship-day-30.md`. Capture findings in `.harness/observations/v2-postship-day-60.md`. If N has crossed 10 by day 60, numeric thresholds become applicable.
 
 **Proposed Fix**
 
@@ -668,7 +668,7 @@ Final v2.0-driven check-in. Findings drive v2.1 priorities per the OPERATIONS §
 
 **Desired Behavior**
 
-Run `/lp-memory-report --v2-pipeline --since <ship-date> --diff-from .harness/observations/v2-postship-day-60.md`. Capture findings in `.harness/observations/v2-postship-day-90.md`. Open v2.1 backlog entries for each surfaced gap.
+Read the `.harness/observations/v2-pipeline-*.jsonl` records since <ship-date> directly (no aggregator ships) and compare them with `.harness/observations/v2-postship-day-60.md`. Capture findings in `.harness/observations/v2-postship-day-90.md`. Open v2.1 backlog entries for each surfaced gap.
 
 **Proposed Fix**
 
@@ -932,7 +932,7 @@ Low risk; pure refactor with no functional change.
 
 1. Add `prev_entry_sha256` chain field (was originally a v2.0 baseline, deferred to v2.2 alongside forensic_writer)
 2. Add 1MB rollover with 10-bak retention if file growth becomes operationally painful
-3. Add `lp-memory-report --security-events --verify-chain` consumer that walks the chain and reports break point on tampering
+3. Add a consumer that walks the chain and reports the break point on tampering (none ships today; the JSONL file is read directly)
 4. Same atomic-rename protocol as nonce ledger rotation
 5. Per-process forensic_writer caching for chain head
 
@@ -3593,15 +3593,13 @@ This is not a simple find-and-replace. Three pre-existing naming surfaces collid
 
 ---
 
-**Full blast radius (38 reference sites across 9 namespaces)**:
+**Full blast radius (36 reference sites across 9 namespaces)**:
 
-**Command markdown files (7)**:
+**Command markdown files (5)**:
 
 - `plugins/launchpad/commands/lp-plan.md` -> rename file to `lp-design.md`; update `name:` frontmatter; update every internal `/lp-plan` self-reference; update the `description:` frontmatter to say "design" instead of "planning pipeline"; update the lifecycle status routing (Step 1 reads `designed` / `"design:skipped"` -> writes `planned`; under option 1(b) the write becomes `design-locked`).
 - `plugins/launchpad/commands/lp-build.md` -> update Step 0.55 + Step 1 references; the chain text "/lp-define -> /lp-plan -> /lp-build" needs the rename.
-- `plugins/launchpad/commands/lp-copy-review.md` -> reference update.
 - `plugins/launchpad/commands/lp-define.md` -> reference update.
-- `plugins/launchpad/commands/lp-feature-video.md` -> reference update.
 - `plugins/launchpad/commands/lp-harden-plan.md` -> rename file + content per decision (4); update plan-path-resolution language per (5).
 - `plugins/launchpad/commands/lp-regenerate-backlog.md` -> reference update.
 

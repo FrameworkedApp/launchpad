@@ -2,7 +2,7 @@
 stack: astro
 pillar: Frontend Content/Performance
 type: orchestrate
-last_validated: 2026-11-10
+last_validated: 2026-12-08
 scaffolder_command: npm create astro@latest -- --yes --no-ai --no-install --no-git --template <template>
 scaffolder_command_pinned_version: astro@7
 ---
@@ -13,8 +13,8 @@ scaffolder_command_pinned_version: astro@7
 
 Astro 7 ships an islands-architecture frontend optimized for content-heavy sites
 (blogs, marketing pages, documentation) with TypeScript-first defaults and
-zero-JS-by-default rendering. Requires Node >= 22.23.4 (raised from 22.12.0 in
-the 7.4.x line). The canonical 2026
+zero-JS-by-default rendering. Requires Node >= 22.23.4 (the floor rose from
+22.12.0 to 22.22.0 in astro 7.4.0, then to 22.23.4 in 7.4.2). The canonical 2026
 layout uses `src/pages/` for file-based routing, `src/content/` for type-safe
 content collections declared in `src/content.config.ts` and backed by Zod 4
 schemas (`src/live.config.ts` for live collections), `src/layouts/` for shared
@@ -92,12 +92,14 @@ Files that indicate Astro is already present in a brownfield repo (used by
 - Astro 7's Rust `.astro` compiler is stricter: non-void elements need closing
   tags, and `compressHTML` now defaults to `'jsx'`, which can drop whitespace
   between inline elements.
-- Astro 7 replaces the remark/rehype markdown pipeline by default; install
-  `@astrojs/markdown-remark` to keep existing remark/rehype plugins.
+- Astro 7 replaces the remark/rehype markdown pipeline by default (the Rust
+  Sätteri pipeline); to keep existing remark/rehype plugins, install
+  `@astrojs/markdown-remark` and set `unified()` as the Markdown processor.
 - `@astrojs/db` was removed in Astro 7.
 - Scaffolding on Node 18 or 20 fails (`create-astro` exits below Node 22); the
   published engines floor is Node >= 22.23.4 for astro 7.4.2+ and create-astro
-  5.3.1+ (Astro 6 through 7.3.x required >= 22.12.0).
+  5.3.1+ (astro 7.4.0 and 7.4.1 and create-astro 5.3.0 required >= 22.22.0;
+  Astro 6 through 7.3.x documented >= 22.12.0).
 
 ## Version evolution
 
@@ -108,10 +110,8 @@ Files that indicate Astro is already present in a brownfield repo (used by
   `<ViewTransitions />` removed.
 - Astro 5 (2024-12-03): Content Layer API replaces collection config;
   `hybrid` output removed; sessions added; `astro:env` for type-safe env.
-- Astro 4 (2023 H4): View Transitions API introduced (experimental); Vite 5
-  upgrade; Picture component added.
-- Astro 3 (2023 H2): View Transitions API previewed; islands rearchitected;
-  hybrid output mode.
+- Astro 4 (2023-12-05): View Transitions API made more configurable; Vite 5.
+- Astro 3 (2023-08-30): View Transitions API (early access from Astro 2.9).
 
 Track upstream `create-astro` releases; the scaffolder's flag set shifts with
 major versions and minor releases occasionally rename templates.

@@ -2,16 +2,16 @@
 stack: fastapi
 pillar: Backend Python
 type: curate
-last_validated: 2026-11-10
+last_validated: 2026-12-08
 scaffolder_command: (curate; `uvx fastapi-new` exists but emits only a minimal single-file app, so LaunchPad scaffolds the layered layout per this doc)
-scaffolder_command_pinned_version: fastapi@0.162.x (Starlette 1.x requires fastapi>=0.133)
+scaffolder_command_pinned_version: fastapi@0.165.x (Starlette 1.x requires fastapi>=0.133)
 ---
 
 # FastAPI — Knowledge Anchor
 
 ## Idiomatic 2026 pattern
 
-FastAPI 0.162+ is the canonical async Python web framework, built on Starlette
+FastAPI 0.165+ is the canonical async Python web framework, built on Starlette
 1.x, Pydantic v2, and Uvicorn. The 2026 idiom uses Python 3.13+ (3.14
 preferred), async-first throughout, dependency injection via `Depends()` with
 `Annotated[]`, type-validated request/response models via Pydantic v2
@@ -51,7 +51,7 @@ Dockerfile         # multi-stage, python:3.14-slim base
 
 Version pins (in `pyproject.toml`):
 
-- `fastapi[standard]>=0.162,<0.163`. Do NOT cap below 0.133: earlier releases
+- `fastapi[standard]>=0.165,<0.166`. Do NOT cap below 0.133: earlier releases
   pin `starlette<1.0.0`, which is unsatisfiable alongside Starlette 1.x.
 - `starlette>=1.3` (transitive via fastapi; pinned explicitly to document the
   1.x break)
@@ -97,7 +97,7 @@ required.
 - `alembic.ini` at repo root paired with `alembic/` directory
 - `uv.lock` (modern) or `poetry.lock` (legacy) or `requirements.txt` with
   fastapi pin
-- `.python-version` file pinning 3.13+ (FastAPI requires Python >=3.10)
+- `.python-version` file pinning 3.13+ (FastAPI requires Python >=3.11 since 0.162.6)
 
 ## Common pitfalls + cold-rerun gotchas
 
@@ -129,6 +129,11 @@ required.
 
 ## Version evolution
 
+- FastAPI 0.162.6 to 0.165 (2026-11 to 2026-12; 0.165.2 current on
+  2026-12-05): Python 3.10 support dropped (0.162.6; Python 3.15 support was
+  added in 0.162.3); `Depends(max_concurrency=...)` (0.163); configurable
+  request body size limits (0.164) and form parsing limits (0.165). None of
+  these changes the layout above.
 - FastAPI 0.142 to 0.162 (2026-09 to 2026-11): native OpenTelemetry support
   (0.142), with automatic exporter setup made opt-in in 0.143
   (`FASTAPI_OTEL_AUTO_CONFIGURE=true`); `openapi_prefix` and unused `**extra`
@@ -153,7 +158,7 @@ required.
   OpenAPI 3.1 became the default in 0.99 (2023-06).
 - FastAPI 0.110 (2024-02): dependencies with `yield` and `except` must
   re-raise (breaking). Pydantic v1 support was dropped much later: 0.126
-  (2025-12-20, `pydantic>=2.7`), with `pydantic.v1` compatibility removed in
+  (2025-12-20), with `pydantic.v1` compatibility removed in
   0.128 (2025-12-27).
 - FastAPI 0.100 (2023): first Pydantic-v2-compatible release; major rewrite of
   internal validation logic.

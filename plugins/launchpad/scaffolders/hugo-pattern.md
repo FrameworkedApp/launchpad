@@ -2,9 +2,9 @@
 stack: hugo
 pillar: Frontend Content (Go)
 type: orchestrate
-last_validated: 2026-11-10
+last_validated: 2026-12-08
 scaffolder_command: hugo new project <path> --force
-scaffolder_command_pinned_version: hugo@0.169+ (standard edition)
+scaffolder_command_pinned_version: hugo@0.171+ (standard edition)
 ---
 
 # Hugo — Knowledge Anchor
@@ -13,13 +13,11 @@ scaffolder_command_pinned_version: hugo@0.169+ (standard edition)
 
 Hugo is a Go-built static site generator with the fastest build times in the
 content-site category (~thousands of pages/second). The 2026 idiom uses the
-**standard** Hugo binary. Upstream guidance is "use the standard edition unless
-you need additional features": the extended edition only adds embedded LibSass,
-which was deprecated in v0.153.0 and is scheduled for removal, and the internal
-extended-version enforcement check was disabled in v0.153.2. Projects needing
-Sass should install the separate `dart-sass` binary and set
-`transpiler = "dartsass"`, which works on any edition. The deploy and
-extended/deploy editions exist only for direct S3/GCS/Azure publishing.
+**standard** Hugo binary. Since v0.170.0 Hugo ships two editions, standard and
+deploy: the extended and extended/deploy editions are gone, along with embedded
+LibSass. Dart Sass is the default and only Sass transpiler, so projects needing
+Sass install the separate `dart-sass` binary. The deploy edition exists only for
+direct S3/GCS/Azure publishing.
 
 The canonical layout from `hugo new project`:
 
@@ -42,11 +40,12 @@ The canonical layout from `hugo new project`:
 Modules system (Hugo Modules) is the modern theme/component delivery; use
 `hugo mod init <module-path>` after `hugo new project` to enable.
 
-Version pins: hugo `0.169.x` standard (v0.158.0 is the documented floor). Track
+Version pins: hugo `0.171.x` standard (v0.158.0 is the documented floor). Track
 via `hugo version`; CI pins via `peaceiris/actions-hugo@v3` (or equivalent) with
-an exact `hugo-version: 0.169.0` (the action takes an exact version or `latest`,
-not a wildcard). Set `extended: true` only if the project still depends
-on embedded LibSass, which is deprecated; prefer installing `dart-sass`.
+an exact `hugo-version: 0.171.2` (the action takes an exact version or `latest`,
+not a wildcard). Do not set `extended: true`: from v0.170.0 the extended
+archives are only compatibility aliases. Install Dart Sass instead (the action's
+`dart-sass-version` input, or a separate setup step).
 
 ## Scaffolder behavior
 
@@ -86,10 +85,15 @@ binary installed (plus `dart-sass` on PATH if the chosen theme uses Sass).
 
 ## Common pitfalls + cold-rerun gotchas
 
-- Sass: embedded LibSass (extended edition only) was deprecated in v0.153.0.
-  Themes importing `.scss` should use `transpiler = "dartsass"`, which needs the
-  `dart-sass` binary on PATH in both local and CI environments. Standard edition
-  plus dart-sass is the 2026 default; do not pin `extended` reflexively.
+- Sass: embedded LibSass was removed in v0.170.0, and setting
+  `transpiler = "libsass"` now returns an error. Themes importing `.scss` need
+  the `dart-sass` binary on PATH in both local and CI environments. CI scripts
+  that download `hugo_extended_*` archives still work through upstream aliases
+  for the most-used platforms, but should move to the standard archives.
+- `hugo.IsExtended` returned `false` in v0.170.x and is deprecated, returning
+  `true`, from v0.171.0; the module setting `hugoVersion.extended` is deprecated
+  and has no effect. Templates or modules that branch on it should drop the
+  check.
 - Layout migration: projects generated before v0.146.0 use `layouts/_default/`,
   `partials/`, `shortcodes/`. Never mix the old and new layout conventions in
   one project; migrate wholesale to the `layouts/` root plus `_partials/`.
@@ -107,8 +111,13 @@ binary installed (plus `dart-sass` on PATH if the chosen theme uses Sass).
 
 ## Version evolution
 
-- Hugo 0.169.0 (2026-10-27): current stable.
-- Hugo 0.166.0 (2026-09-09): prior validated stable.
+- Hugo 0.171.2 (2026-12-07): current stable.
+- Hugo 0.171.0 (2026-11-30): `hugo.IsExtended` deprecated and always returns
+  `true`.
+- Hugo 0.170.0 (2026-11-13): extended edition and embedded LibSass removed;
+  Dart Sass is the only Sass transpiler; `hugo_extended_*` archives replaced by
+  aliases; `extended_withdeploy` builds removed.
+- Hugo 0.169.0 (2026-10-27): prior validated stable.
 - Hugo 0.158.0 (2026-03-16): `languageCode` deprecated in favor of `locale`.
 - Hugo 0.156.0 (2026-02-18): `hugo new project` becomes the documented
   scaffolder name (`site` kept as an alias); `Site.Data` deprecated in favor of

@@ -110,7 +110,7 @@ Freshness remains advisory on ordinary PRs. It blocks version-bump PRs even when
 
 ### 3. Open the PR and pass the release checks
 
-`version-guard` runs on every PR to `main`, including label changes; re-running an older guard run reuses its old labels. If PyPI is down, `version-guard` fails on every PR: re-run it when the outage ends. Both manifests must agree. When the Claude manifest version differs from the PR base, the guard runs the release checks: plain semver, matching manifests, notes with a heading, a version higher than existing plain-semver tags when its tag is absent, then version coherence, leakage and both freshness checks. An existing version tag skips the higher-version check so recovery and reverting a failed bump remain possible. When the version changes to an existing tag, the guard also requires `no-release` for shipped-file changes other than the two manifests; reverting only the manifests or changing only excluded test-folder files passes without the label.
+`version-guard` runs on every PR to `main`, including label changes; re-running an older guard run reuses its old labels. If PyPI is down, `version-guard` fails on every PR: re-run it when the outage ends. Both manifests must agree. When the Claude manifest version differs from the PR base, the guard runs the release checks: plain semver, matching manifests, notes with a heading, a version higher than existing plain-semver tags when its tag is absent, then version coherence, leakage and both freshness checks. An existing version tag skips the higher-version check so recovery and reverting a failed bump remain possible. When the version changes to an existing tag, the guard also requires `no-release` for shipped-file changes other than the two manifests; reverting only the manifests, or changing only files outside the plugin tree such as the tests in `plugins/launchpad-tests/`, passes without the label.
 
 ### 4. Review and complete the manual Codex checks
 
@@ -153,7 +153,7 @@ Check that subsumed Dependabot PRs close, confirm the expected vulnerability-ale
 
 ## The `no-release` rule
 
-A PR that changes shipped files under `plugins/launchpad/` without changing the version needs the `no-release` label. The two test directories (`scripts/tests/` and `scripts/plugin_stack_adapters/tests/`) are excluded; documentation and workflow changes outside the plugin tree do not need the label. Pip Dependabot PRs receive it automatically alongside their existing labels.
+A PR that changes shipped files under `plugins/launchpad/` without changing the version needs the `no-release` label. The test suites live outside the plugin tree, in `plugins/launchpad-tests/`, so a test-only change never needs the label; neither do documentation and workflow changes outside the plugin tree. Pip Dependabot PRs receive it automatically alongside their existing labels.
 
 The label defers shipped changes to the next release; it does not approve the change. Review and other required checks still apply. A version bump always runs release checks regardless of the label. Both manifests must agree in every case.
 

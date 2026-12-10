@@ -2,7 +2,7 @@
 
 > **Harness scope:** Full-stack monorepo with a **TypeScript/Next.js frontend** and a **Hono API backend**, managed with Turborepo and pnpm workspaces. Adapt section headers and placeholder values if your topology differs.
 
-> **File purpose:** `AGENTS.md` is the cross-tool agent instruction file for AI coding CLIs that are not Claude Code. Claude Code uses `CLAUDE.md` instead. Codex reads this file for project context and runs LaunchPad through its installed plugin. Tools without a LaunchPad plugin use the bridge in "Invoking LaunchPad Workflows" below. Keep both instruction files in sync when updating project-wide conventions.
+> **File purpose:** `AGENTS.md` is the cross-tool agent instruction file for AI coding CLIs that are not Claude Code. Claude Code uses `CLAUDE.md` instead. Codex reads this file for project context and runs LaunchPad through its installed plugin. LaunchPad supports Claude Code and Codex only. Keep both instruction files in sync when updating project-wide conventions.
 
 ---
 
@@ -90,9 +90,9 @@ The agent must confirm all of the following before closing a task:
 
 **Python (when changes touch `*.py` or `plugins/launchpad/scripts/`):**
 
-Note the cwd difference: `pytest` and `pyright` run **from `plugins/launchpad/scripts/`** (CI sets `working-directory` for both), while `ruff` runs **from the repo root** with an explicit `--config`. Each command below matches its CI invocation exactly; do not "simplify" them to a common form.
+Note the cwd difference: `pytest` runs **from `plugins/launchpad-tests/`**, where the test suites live outside the shipped plugin, and `pyright` **from `plugins/launchpad/scripts/`** (CI sets `working-directory` for both), while `ruff` runs **from the repo root** with an explicit `--config`. Each command below matches its CI invocation exactly; do not "simplify" them to a common form.
 
-- [ ] Tests pass: `cd plugins/launchpad/scripts && python -m pytest -q`
+- [ ] Tests pass: `cd plugins/launchpad-tests && python -m pytest -q`
 - [ ] Typecheck passes: `cd plugins/launchpad/scripts && pyright` (run from `plugins/launchpad/scripts/` so pyproject.toml is discovered)
 - [ ] No new lint errors, from the repo root: `ruff check --config plugins/launchpad/scripts/pyproject.toml plugins/launchpad/scripts/`
 - [ ] Format check, from the repo root: `ruff format --check --config plugins/launchpad/scripts/pyproject.toml plugins/launchpad/scripts/`
@@ -100,7 +100,7 @@ Note the cwd difference: `pytest` and `pyright` run **from `plugins/launchpad/sc
 > First-party import classification is pinned by an explicit `known-first-party`
 > enumeration in `plugins/launchpad/scripts/pyproject.toml`, so ruff returns the
 > same verdict from any invocation form. Enforced by
-> `plugins/launchpad/scripts/tests/test_lint_invocation_parity.py`.
+> `plugins/launchpad-tests/core/test_lint_invocation_parity.py`.
 
 **Universal:**
 
@@ -116,15 +116,14 @@ This project is LaunchPad-scaffolded. Most structured workflows live in `plugins
 
 **Codex users** install the LaunchPad plugin and invoke its single router as `$launchpad:lp <command>`. Apply one mapping rule: `/lp-review` on Claude Code is `$launchpad:lp review` on Codex. Run `$launchpad:lp help` to list the live command inventory. `$lp <command>` and plain-language requests loaded the router during verification, but they are conveniences and are not guaranteed.
 
-**Gemini and other CLIs** keep the manual bridge. Instruct the AI: _"Read `plugins/launchpad/commands/lp-<name>.md` and follow the workflow."_
+LaunchPad supports Claude Code and Codex. Other agent CLIs are not supported.
 
 ### Workflow access by host
 
-| Host                  | Workflow access                                         | Specialist dispatch                                                                                  |
-| --------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Claude Code           | `/lp-<command>` through the installed plugin            | Uses Claude Code's task capability                                                                   |
-| Codex                 | `$launchpad:lp <command>` through the installed plugin  | Concurrent when Codex allows, sequential otherwise; the run states the mode and names failures       |
-| Gemini and other CLIs | Read `plugins/launchpad/commands/lp-<name>.md` directly | Depends on the host; follow every canonical specialist instruction and disclose any unavailable step |
+| Host        | Workflow access                                        | Specialist dispatch                                                                            |
+| ----------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| Claude Code | `/lp-<command>` through the installed plugin           | Uses Claude Code's task capability                                                             |
+| Codex       | `$launchpad:lp <command>` through the installed plugin | Concurrent when Codex allows, sequential otherwise; the run states the mode and names failures |
 
 The commands verified on Codex, with the date they were last checked, are listed in [How It Works: Codex](docs/guides/HOW_IT_WORKS.md#codex). Every other command runs through the same router and is not yet verified there; a step may stop with a message that names what is missing.
 
@@ -140,15 +139,7 @@ Codex may show host-generated `launchpad:source-command-*` entries for a few sma
 project_doc_fallback_filenames = ["AGENTS.md", "CLAUDE.md"]
 ```
 
-**Gemini CLI users:** Gemini CLI reads `GEMINI.md` by default — it does NOT auto-load `AGENTS.md`. To use this file as the project context, add to `.gemini/settings.json`:
-
-```json
-{ "context": { "fileName": ["AGENTS.md"] } }
-```
-
-Gemini support remains the manual bridge. Native Gemini packaging is deferred until demand justifies it.
-
-**Other tools** (Cursor, Windsurf, Aider, Jules, etc.) — `AGENTS.md` is the Linux Foundation's Agentic AI Foundation standard and is auto-discovered by most modern coding CLIs.
+**Other tools** (Cursor, Windsurf, Aider, Jules, etc.): `AGENTS.md` is the Linux Foundation's Agentic AI Foundation standard, and many coding CLIs read it for project context. LaunchPad's workflows run only in Claude Code and Codex.
 
 ---
 
@@ -226,8 +217,6 @@ Agents are organized into 6 namespace subdirectories under `plugins/launchpad/ag
 **In Claude Code** these agents are dispatched via the plugin's task capability from within commands.
 
 **In Codex** the LaunchPad router resolves the canonical agent prompt and dispatches the specialist through Codex. Independent specialists run concurrently when the host allows it and sequentially otherwise.
-
-**In other CLIs** the agent markdown files are prompt templates. Follow each canonical dispatch instruction through the capabilities the host provides, and report any step that cannot run.
 
 ### v2.1 stack-aware dispatch
 

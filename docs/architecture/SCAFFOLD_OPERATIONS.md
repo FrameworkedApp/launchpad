@@ -4,7 +4,7 @@ date: 2026-04-30
 status: Operational guide for v2.0 implementation; Layer 3-absorbed (Path γ, 2026-04-30); companion to SCAFFOLD_HANDSHAKE.md
 applies_to: LaunchPad plugin v2.0+ (`/lp-brainstorm`, `/lp-pick-stack`, `/lp-scaffold-stack`, `/lp-define`)
 companion: docs/architecture/SCAFFOLD_HANDSHAKE.md (binding contracts: schemas, algorithms, validators, version policy)
-last_validated: 2026-11-10
+last_validated: 2026-12-08
 ---
 
 # Scaffold Operations — v2.0 Governance & Operations
@@ -122,7 +122,7 @@ The following files require the same approver set (joint review — they are cro
 - `plugins/launchpad/scripts/path_validator.py`
 - `plugins/launchpad/scripts/safe_run.py`
 - `plugins/launchpad/scripts/telemetry_writer.py`
-- `plugins/launchpad/scripts/forensic_writer.py` (Layer 5 architecture P2-A2 split — owns security-events/scaffold-rejection/recovery-partial/restamp-history JSONL writes with separate locks)
+- `plugins/launchpad/scripts/forensic_writer.py` (Layer 5 architecture P2-A2 split: owns security-events/scaffold-rejection/recovery-partial/restamp-history JSONL writes with separate locks). Not built: the module was deferred under BL-223 (§0), and the restamp-history writes happen inline in the `commit-msg` hook.
 - `plugins/launchpad/scripts/lp_pick_stack/__init__.py` (contains `VALID_COMBINATIONS` frozenset)
 - `docs/architecture/SCAFFOLD_HANDSHAKE.md`
 - `docs/architecture/SCAFFOLD_OPERATIONS.md` (this file)
@@ -146,6 +146,8 @@ docs/architecture/SCAFFOLD_HANDSHAKE.md                         @v2-handshake-ap
 docs/architecture/SCAFFOLD_OPERATIONS.md                        @v2-handshake-approvers
 ```
 
+`forensic_writer.py` in this list is not built (BL-223).
+
 The `BROWNFIELD_MANIFESTS` constant in `cwd_state.py` is a security-relevant data structure (a malicious PR adding `"trojan.lock"` would change v1 brownfield-detection silently); CODEOWNERS gating closes that vector.
 
 ### Phase -1 framing for downstream adopters (Layer 5 product-lens P2-PL5-1)
@@ -153,6 +155,8 @@ The `BROWNFIELD_MANIFESTS` constant in `cwd_state.py` is a security-relevant dat
 **Phase -1 is a LaunchPad-repo-only setup performed once by the LaunchPad maintainer before v2.0.0 ships.** Downstream users installing the v2.0.0 plugin into their own projects do NOT perform Phase -1; they go directly to `/lp-brainstorm`. This framing matters for adoption perception: the operator ceremony described below (PAT creation, runbook reading, tag protection rule setup) is upstream maintenance, not end-user friction. The v2.0 user-value pipeline (`/lp-brainstorm` → `/lp-pick-stack` → `/lp-scaffold-stack` → `/lp-define`) is what end users experience.
 
 ### Branch protection assertion
+
+**Status: not built.** None of the three gates below exists: no workflow reads branch or tag protection, `v2-nightly-checks.yml` was deferred under BL-230 (§0), and the specified test was never written. The `main` ruleset requires a pull request but no approving review and no code-owner review, so CODEOWNERS review requests are advisory and the `require_code_owner_reviews` assertion below would fail against it. The rest of this subsection is the original specification.
 
 CODEOWNERS without enforced branch protection is decoration. **Three** gates verify continuously, not just at tag time (Layer 2 deploy F-03 + F-07 + Layer 5 adversarial P2-A8 + deployment P2-D3 hardening):
 
@@ -196,21 +200,23 @@ GH_TOKEN="$BRANCH_PROTECTION_READ_TOKEN" gh api repos/:owner/:repo/branches/main
 
 2. **Phase 7.5 freshness pass** (pre-tag, gating): same `gh api` check, run again immediately before tag emission. Run **before** the version-bump commit lands (Layer 2 F-07 ordering: gates first → bump second → tag last); this prevents the failure mode where the bump commit lands in history with a misconfigured-protection environment.
 
-3. **Nightly consolidated workflow** (`.github/workflows/v2-nightly-checks.yml`, Layer 5 performance P2-L5-1 + architecture P2-A3 compromise — consolidates 3 prior nightly cron triggers into 1 workflow with separate jobs to amortize runner spin-up while preserving cohesion): runs daily via `schedule:` with `concurrency: { group: v2-nightly-checks, cancel-in-progress: true }` to coalesce overlapping retries. Three independent jobs:
+3. **Nightly consolidated workflow** (not built; `.github/workflows/v2-nightly-checks.yml`, Layer 5 performance P2-L5-1 + architecture P2-A3 compromise, consolidating 3 prior nightly cron triggers into 1 workflow with separate jobs to amortize runner spin-up while preserving cohesion): runs daily via `schedule:` with `concurrency: { group: v2-nightly-checks, cancel-in-progress: true }` to coalesce overlapping retries. Three independent jobs:
    - **`branch-protection`** job: same branch-protection check + content verification (rule pattern matches, `allow_deletions: false`, no force-push exceptions). Failure opens issue `security/branch-protection-misconfigured`.
    - **`tag-protection`** job: extends Layer 4 (deployment N2 + adversarial P2-RT4-G) — asserts tag-protection-rule existence + content via `gh api repos/:owner/:repo/tags/protection` (with fallback probe to `repos/:owner/:repo/rulesets`); asserts pattern matches broadened `v[0-9]+.[0-9]+.[0-9]+(-(yanked|recalled|rc[0-9]+|dryrun))?` regex (Layer 5 adversarial P1-A1) AND content rules per Layer 5 security P2-S3. Failure opens separate issue `security/tag-protection-misconfigured`.
    - **`branch-staleness`** job: replaces standalone `v2-branch-staleness-check.yml` — runs the `git log feat/v2-greenfield-pipeline..main --since=7.days.ago -- <handshake-touched paths>` query; opens issue `v2-merge-overdue` if non-empty.
 
 Each job has independent failure semantics; one failing does NOT mask another. None block PRs (avoids self-DoS during reconfiguration). Catches drift during the 22-34-week dev window. The single workflow saves ~330-480 runner-minutes vs. the prior 3-workflow design while preserving per-concern cohesion. **Tag-protection rule creation + content verification is a Phase -1 manual step** documented in `docs/runbooks/branch-protection-token.md` (single runbook covers both branch + tag protection).
 
-A unit test against a mock that returns 404 (token cannot read) MUST fail with a distinct message (`reason: "branch_protection_unreadable"`), not a generic boolean false. Test fixture lives in `plugins/launchpad/scripts/tests/test_branch_protection_assertion.py`.
+A unit test against a mock that returns 404 (token cannot read) MUST fail with a distinct message (`reason: "branch_protection_unreadable"`), not a generic boolean false. The specified test, `plugins/launchpad-tests/core/test_branch_protection_assertion.py`, is not built.
 
 ### Forked-PR CI safety
+
+**Status:** only layer 1 is built. The static-lint workflow (layer 2, `v2-handshake-lint-static.yml`) and the `check-fork-pr.sh` helper are not built (BL-230); until they exist, run `python plugins/launchpad/scripts/plugin-v2-handshake-lint.py` locally on a fork PR's branch before approving its workflow run.
 
 **Two-layer defense** (Layer 2 F-05 + Layer 3 security-lens P1-S1 + adversarial P1-RT-3 hardening — pure maintainer protocol is unenforceable at single-maintainer scale):
 
 1. **`v2-handshake-lint.yml`** is scoped to `pull_request` with **`permissions: { contents: read }`** (NOT `read-all` — Layer 3 security-lens P1-S1 minimum-privilege fix). Runs the full lint after maintainer-approves the workflow.
-2. **`v2-handshake-lint-static.yml`** is scoped to `pull_request_target` with **`permissions: { contents: read }`** (NOT `read-all`; minimum-privilege). Runs ONLY the static lint against the merge-base diff — it does NOT check out the PR branch, so a malicious fork cannot exploit elevated permissions. Catches obvious garbage in fork PRs (shell metacharacters in `scaffolders.yml`, hyphen-prefixed test files, etc.) **before** maintainer-approves the full workflow run, breaking the "approval is the gate the lint is supposed to inform" circular dependency.
+2. **`v2-handshake-lint-static.yml`** (not built) is scoped to `pull_request_target` with **`permissions: { contents: read }`** (NOT `read-all`; minimum-privilege). Runs ONLY the static lint against the merge-base diff; it does NOT check out the PR branch, so a malicious fork cannot exploit elevated permissions. Catches obvious garbage in fork PRs (shell metacharacters in `scaffolders.yml`, hyphen-prefixed test files, etc.) **before** maintainer-approves the full workflow run, breaking the "approval is the gate the lint is supposed to inform" circular dependency.
 
 **Layer 3 explicit prohibitions for the static-lint workflow** (security-lens P1-S1 — closes the canonical `pull_request_target` CVE class):
 
@@ -222,7 +228,7 @@ A unit test against a mock that returns 404 (token cannot read) MUST fail with a
 
 Behavior on forked PRs:
 
-- **First-time contributors**: GitHub's default "Require approval for first-time contributors" causes `v2-handshake-lint.yml` to wait for maintainer approval. The static lint workflow has already run by this point; if it failed, the maintainer sees the failure and can decline to approve. Maintainer protocol: **never approve a forked PR's workflow run without locally checking out the branch and running `python plugins/launchpad/scripts/plugin-v2-handshake-lint.py` first**. A pre-commit hook helper `plugins/launchpad/scripts/check-fork-pr.sh` reduces this to one command (output is a single line `fork PR #X handshake-lint: PASS|FAIL`).
+- **First-time contributors**: GitHub's default "Require approval for first-time contributors" causes `v2-handshake-lint.yml` to wait for maintainer approval. The static lint workflow has already run by this point; if it failed, the maintainer sees the failure and can decline to approve. Maintainer protocol: **never approve a forked PR's workflow run without locally checking out the branch and running `python plugins/launchpad/scripts/plugin-v2-handshake-lint.py` first**. A specified helper, `plugins/launchpad/scripts/check-fork-pr.sh` (not built), would reduce this to one command (output is a single line `fork PR #X handshake-lint: PASS|FAIL`).
 - **Returning external contributors**: full workflow runs automatically with read-only token. Cannot exfiltrate secrets or modify upstream files; lint output decides PR mergeability.
 
 **Pre-tag audit** (Layer 2 F-05): before tagging v2.0.0, run `gh api repos/:owner/:repo/pulls?state=closed&base=feat/v2-greenfield-pipeline` and assert no merged-from-fork PRs touched any CODEOWNERS-gated path without a recorded "fork-lint-PASS" comment from the maintainer. The audit is best-effort defense in depth at single-maintainer scale; not equivalent to a security-team gating process — but acknowledged honestly rather than pretending the protocol alone suffices.
@@ -231,11 +237,12 @@ Document this two-layer defense in `CONTRIBUTING.md`.
 
 ### CI lint workflow
 
-Single workflow file `.github/workflows/v2-handshake-lint.yml`, scoped to `pull_request` with `permissions: read-all`. Forked-PR CI runs WITHOUT write tokens to upstream, preventing exfiltration.
+Single workflow file `.github/workflows/v2-handshake-lint.yml`, scoped to `pull_request` with `permissions: { contents: read }`. Forked-PR CI runs WITHOUT write tokens to upstream, preventing exfiltration.
 
 ```yaml
 on: [pull_request]
-permissions: read-all
+permissions:
+  contents: read
 jobs:
   v2-handshake-lint:
     runs-on: ubuntu-latest
@@ -254,7 +261,7 @@ The lint validates:
 - All scaffolder pattern docs are loaded only via `knowledge_anchor_loader.read_and_verify()` (grep)
 - All subprocess calls go through `safe_run()` (grep for `subprocess.` not in helpers)
 - No `shell=True` anywhere
-- All test files under `plugins/launchpad/scripts/tests/` match `test_*.py` (CI-lint rejects hyphen-prefixed test files; CLI scripts must move to `plugins/launchpad/scripts/`)
+- All test files under `plugins/launchpad-tests/` match `test_*.py` (CI-lint rejects hyphen-prefixed test files; CLI scripts belong in `plugins/launchpad/scripts/`)
 - **Runtime budget**: <5s on the v2.0 catalog; <30s at 5x catalog growth.
 
 ## 3. Branch drift mitigation
@@ -268,7 +275,7 @@ Discipline:
 - **PR template at v2.0 ship** includes "merge cadence verified" checkbox + lists every `git merge main` performed during development.
 - **Soft SLA**: if `main` ships any of these in v1.x, the v2.0 branch SHOULD merge **within the next v2 work session, max 1 week**: `plugin-config-loader.py`, `plugin-config-hash.py`, `plugin-prereq-check.sh`, `secret-patterns.txt`, `/lp-define`'s adapter loader, `plugin-stack-detector.py` (now sharing `BROWNFIELD_MANIFESTS` with HANDSHAKE §8). Misses get logged to the monthly merge audit.
 - **CI guard against accidental cross-branch leakage**: any `.github/workflows/v2-*.yml` file is rejected by main-branch CI until v2.0 ship; v2 workflows live only on the feat branch.
-- **Automated staleness check** (Layer 2 F-16, replaces the unenforceable "soft SLA"): `.github/workflows/v2-branch-staleness-check.yml` runs daily via `schedule:`. Executes:
+- **Automated staleness check** (Layer 2 F-16, specified to replace the unenforceable "soft SLA"; not built, BL-230, so the monthly merge audit above stayed manual): `.github/workflows/v2-branch-staleness-check.yml` would run daily via `schedule:`, executing:
 
 ```bash
 git log feat/v2-greenfield-pipeline..main --since=7.days.ago -- \
@@ -315,9 +322,9 @@ Pre-ship gate. CI runs `plugins/launchpad/scripts/plugin-freshness-check.py` (sc
   - **Chain-of-custody assertion** (Layer 3 data-migration P1-B): the freshness-check script parses `<prior-SHA>` from the trailer and asserts it points to a commit whose tree-hash for the re-stamped doc equals the parent commit's tree-hash for that doc. A re-stamp footer pointing at an unrelated SHA is rejected — closes the lineage-forgery vector that would otherwise let an attacker (or a force-push fixup) write an arbitrary affirmation footer that the regex match alone would accept.
   - **Schema_version handling at v2.0 — pinned (Layer 7 closes L6-λ #1 + L6-λ #2; Layer 8 simplified per code-simplicity P3; Layer 9 carve-out per schema-drift P3)**: v2.0 ships TWO distinct schema_version policies, scoped by file class:
 
-    **Strict-policy files (3 v2.0 forensic surfaces — hard-reject on absent OR unknown)**: `restamp-history.jsonl`, `scaffold-rejection-<ts>.jsonl`, `tests/fixtures/manifest.yml`. v2.0-written lines carry `schema_version: "1.0"` from line 1; readers hard-reject absent OR unknown via single reasons `restamp_audit_schema_version_invalid` / `scaffold_rejection_schema_version_invalid` / `manifest_schema_version_invalid` (NOT silent-treat-as-v0; that v2.1+ reader policy is a forward-compat trap at v2.0). Single-reason design covers both failure modes because at single-maintainer scale both trigger identical recovery action ("delete the file and re-run"); v2.2 may reclaim the absent-vs-unknown distinction if telemetry shows confusion.
+    **Strict-policy files (3 v2.0 forensic surfaces: hard-reject on absent OR unknown)**: `restamp-history.jsonl`, `scaffold-rejection-<ts>.jsonl`, `core/fixtures/manifest.yml` (under `plugins/launchpad-tests/`). v2.0-written lines carry `schema_version: "1.0"` from line 1; readers hard-reject absent OR unknown via single reasons `restamp_audit_schema_version_invalid` / `scaffold_rejection_schema_version_invalid` / `manifest_schema_version_invalid` (NOT silent-treat-as-v0; that v2.1+ reader policy is a forward-compat trap at v2.0). Single-reason design covers both failure modes because at single-maintainer scale both trigger identical recovery action ("delete the file and re-run"); v2.2 may reclaim the absent-vs-unknown distinction if telemetry shows confusion.
 
-    **Lenient-policy files (2 v2.0 analytics surfaces — silent-skip-as-v0 acceptable)**: `.harness/observations/v2-pipeline-*.jsonl` (telemetry) + freshness report YAML frontmatter. Telemetry aggregator (`/lp-memory-report --v2-pipeline`) treats lines without `schema_version` as v0 with logged warning (matches the `--diff-from` cross-version-window semantics). Freshness report parser uses generic `freshness_drift_major` reason for verdict-level mismatch and is non-fatal at v2.0 (subsumed by the OPERATIONS §4 waiver mechanism for `verdicts:` entries). Telemetry+freshness are explicitly carved out from the strict-policy set because (a) they are non-load-bearing for security/forensic integrity (telemetry is opt-out via `telemetry: off`; freshness is advisory-with-waiver); (b) silent-skip preserves backward compat for the rare downstream user with stale `.harness/observations/` files from a v1.x project. v2.2 may unify both classes under strict-policy if telemetry shows the lenient policy was a footgun.
+    **Lenient-policy files (2 v2.0 analytics surfaces: silent-skip-as-v0 acceptable)**: `.harness/observations/v2-pipeline-*.jsonl` (telemetry) + freshness report YAML frontmatter. A reader of the telemetry files treats lines without `schema_version` as v0 with a logged warning. Freshness report parser uses generic `freshness_drift_major` reason for verdict-level mismatch and is non-fatal at v2.0 (subsumed by the OPERATIONS §4 waiver mechanism for `verdicts:` entries). Telemetry+freshness are explicitly carved out from the strict-policy set because (a) they are non-load-bearing for security/forensic integrity (telemetry is opt-out via `telemetry: off`; freshness is advisory-with-waiver); (b) silent-skip preserves backward compat for the rare downstream user with stale `.harness/observations/` files from a v1.x project. v2.2 may unify both classes under strict-policy if telemetry shows the lenient policy was a footgun.
 
   - **Audit log** (Layer 3 data-migration P1-B + Layer 5 adversarial P1-A3 + security-lens P3-S2 + data-migration P3-DM5-3 baseline injection-defense at v2.0): every successful re-stamp commit additionally writes an entry to `.harness/observations/restamp-history.jsonl` via the `forensic_writer.write_restamp_audit()` call (NEVER via shell `echo >>` — closes commit-msg-hook injection vector where `\n` or `\r\n` in `$COMMIT_SUBJECT` would otherwise produce forged JSONL rows). The lefthook `commit-msg` hook MUST: (a) `json.dumps(payload, sort_keys=True, separators=(",",":"), ensure_ascii=True)` the entry — eliminates newline injection; (b) reject commit subjects containing `\n` or `\r` BEFORE JSON encoding with hook failure (better to block the commit than lose the affirmation entry); (c) write under `fcntl.flock(LOCK_EX)` on `.harness/observations/.restamp-audit.lock` (separate from telemetry lock to avoid DoS coupling); (d) file mode `0o600` via explicit `os.fchmod()`. Entry shape: `{schema_version: "1.0", commit, file, prior_sha, new_sha, author, timestamp, pid, pid_start_time}` — `schema_version` field ships at v2.0 (registered in HANDSHAKE §10 lifecycle bump list per Layer 5 P2-SD5-1) to avoid v2.0→v2.1 forward-compat trap; `pid`+`pid_start_time` provide minimal forensic identity (full chain-hashing deferred to BL-215). v2.1 readers MUST treat absent `schema_version` lines as v0 with logged warning. Provides structured query for "when was HANDSHAKE last semantically changed vs. just re-stamped?" months later.
   - Without this affirmation chain (subject + trailer + lineage match + audit log entry), the re-stamp is rejected — forcing the maintainer to either (a) write the affirmation explicitly with a real prior-SHA or (b) actually update the contracts.
@@ -341,7 +348,7 @@ verdicts:
 waivers:
   - path: plugins/launchpad/scaffolders/eleventy-pattern.md
     reason: Eleventy 3.x cold-rerun shows minor flag rename; non-breaking
-    signed_by: lords.seltzer.0b@icloud.com
+    signed_by: <maintainer email>
 ---
 
 # Freshness report — v2.0.0 ship cycle
@@ -395,7 +402,7 @@ Any verdict `major` (no waiver) or age > tier window blocks tagging until refres
 
 ### Security-events log spec — see HANDSHAKE §3
 
-The `.harness/observations/security-events.jsonl` write protocol (file mode 0o600, separate `.security-events.lock`, atomic single-write ≤4096 bytes, fsync+F_FULLFSYNC, `prev_entry_sha256` chain, closed event enum, NEVER pruned at v2.0) is fully specified in HANDSHAKE §3 "Security event log spec" subsection. Owned by `forensic_writer.write_security_event()`. v2.0 ships the chain field; v2.1 BL-220 adds the `lp-memory-report --security-events --verify-chain` consumer + 1MB rollover with 10-bak retention if growth becomes operationally painful.
+The `.harness/observations/security-events.jsonl` write protocol (file mode 0o600, separate `.security-events.lock`, atomic single-write ≤4096 bytes, fsync+F_FULLFSYNC, `prev_entry_sha256` chain, closed event enum, NEVER pruned at v2.0) is fully specified in HANDSHAKE §3 "Security event log spec" subsection. Owned by `forensic_writer.write_security_event()`. v2.0 ships the chain field. No verify-chain command and no rollover ship; the file is read directly, and a maintainer checks the chain by recomputing it.
 
 ### Four v2.0 health signals
 
@@ -406,18 +413,9 @@ The `.harness/observations/security-events.jsonl` write protocol (file mode 0o60
 
 These are aspirational targets — they are NOT v2.0.0 ship gates (we have no production data pre-ship). They are post-ship signals that, if missed, drive v2.1's priorities.
 
-### Aggregator command
+### Reading the signals
 
-`/lp-memory-report` (existing command) gets a v2-pipeline summary mode:
-
-```
-/lp-memory-report --v2-pipeline                    # default 30-day window
-/lp-memory-report --v2-pipeline --since 2026-04-01 # arbitrary start date (Layer 2 F-20)
-/lp-memory-report --v2-pipeline --diff-from <prior-report-path>  # delta from prior run
-/lp-memory-report --v2-pipeline --retention-days <N>  # change retention
-```
-
-Reads `.harness/observations/v2-pipeline-*.jsonl` files in the project, aggregates the four signals over a configurable window (default: last 30 days), prints a report. **No external upload.** The `--diff-from` flag (Layer 2 F-20) supports day-30 / day-60 / day-90 check-ins (per BACKLOG entries BL-200/201/202) by surfacing trend (improving vs declining) instead of absolute totals over a sliding window.
+No aggregator command ships. The four signals are computed by reading `.harness/observations/v2-pipeline-*.jsonl` directly (one JSON object per line). **No external upload.**
 
 ### Qualitative interpretation rule (Layer 2 F-09 + F-12)
 
@@ -470,8 +468,8 @@ After `/lp-define` runs successfully on a fresh empty cwd (greenfield path), it 
   • .harness/ captures run logs, observations, todos for compound
     learning
     → past mistakes inform future review agents automatically
-  • docs/architecture/ — 8 living architecture docs, kept current
-    by /lp-define re-runs
+  • docs/architecture/: <architecture_docs_rendered> living architecture docs,
+    kept current by /lp-define re-runs
     → architecture stays in sync with code; no doc rot
 
 Telemetry: local-only (.harness/observations/v2-pipeline-*.jsonl).
@@ -487,32 +485,27 @@ Concrete numbers come from `scaffold-receipt.json.tier1_governance_summary` (Lay
 
 ### Tier 1 reveal panel (brownfield)
 
-When `/lp-define` runs in an existing repo (first install or re-run after a code change):
+When `/lp-define` runs in an existing repo (first install or re-run after a code change), each line is rendered from what exists on disk after the run (no `scaffold-receipt.json` chain-of-custody). A gate whose files are absent, including when the user declined the infrastructure prompt, is reported as such; the panel never prints "verified", "installed" or "all gates green" for it:
 
 ```
-✓ Tier 1 governance verified — all gates green:
+Tier 1 governance after this run:
 
-  • REPOSITORY_STRUCTURE.md — N paths whitelisted (M new this run)
-    → structure-drift detector blocks misplaced files before merge
-  • lefthook pre-commit hooks — installed/verified: secret-scan,
-    structure-drift, typecheck, lint
-    → catches secrets and broken types at commit time, not in CI
-  • .launchpad/config.yml — N slash commands wired
-    → consistent automation semantics across sessions
-  • .harness/ — N observations, M todos (last run: <timestamp>)
-    → continuity across sessions; review agents read past learnings
-  • docs/architecture/ — 8 architecture docs refreshed against
-    your current code
-    → re-renders pick up changes since last /lp-define run
+  • REPOSITORY_STRUCTURE.md: N paths whitelisted (M new this run);
+    enforced: <yes, by scripts/maintenance/check-repo-structure.sh | no, the
+    structure check is not installed>
+  • lefthook pre-commit hooks: <configured in lefthook.yml and active in
+    .git/hooks | configured, not active until `lefthook install` runs |
+    not installed>
+  • .launchpad/config.yml: N slash commands wired; K of test,
+    typecheck, lint and build set (empty lists are skipped)
+  • .harness/: N observations, M todos | not created
+  • docs/architecture/: N architecture docs written or refreshed this run
 
 Telemetry: local-only (.harness/observations/v2-pipeline-*.jsonl).
 Opt out via .launchpad/config.yml: telemetry: off.
-
-Run /help to see your slash commands, or /lp-build when you're
-ready to ship a feature.
 ```
 
-Brownfield panel sources from filesystem-only detection (no `scaffold-receipt.json` chain-of-custody). The "installed" vs "verified" wording per item distinguishes first-run from subsequent-run.
+When any gate reads "not installed" or "not created", the panel adds one line naming how to add it (`/lp-define` again, accepting the infrastructure prompt, or `/lp-bootstrap`), and it suggests `/lp-build` only when the hooks are active. `commands/lp-define.md` Step 3 carries the same text.
 
 ### Telemetry-disabled variant
 
@@ -533,7 +526,7 @@ Both plans share these gates. Either plan failing a gate blocks v2.0.0 ship.
 5. **Sanitization gate**: a malicious project description (containing `<script>`, fenced code blocks, URLs, `>>>` prompts, fullwidth-Unicode `＜＞`, RTL-override characters, zero-width joiners) reaches `/lp-define` only as filtered `rationale_summary` bullets — never as raw text in any architecture doc.
 6. **Path-traversal gate**: a layer with `path: "../../etc/passwd"` is rejected at write-time (pick-stack) AND at read-time (orchestration). Defense in depth.
 7. **Brownfield gate**: a brownfield cwd causes `/lp-brainstorm` to suggest `/lp-define`, AND `/lp-pick-stack` to refuse before asking questions, AND `/lp-scaffold-stack` to refuse if invoked anyway. Test verifies all three paths.
-8. **Tier 1 reveal gate**: after a successful greenfield pipeline, the Tier 1 panel renders with all 5 enumerated governance items, each linking to the relevant file. Brownfield equivalent verifies the verified-mode panel.
+8. **Tier 1 reveal gate**: after a successful greenfield pipeline, the Tier 1 panel renders with all 5 enumerated governance items, each linking to the relevant file. Brownfield equivalent renders every line from disk and reports absent gates as not installed.
 9. **Telemetry baseline gate**: the joint Phase 7 integration test parses every JSONL line written under opt-in mode, validates required fields present (`command`, `timestamp`, `outcome`, `time_seconds`), validates `outcome` ∈ enum from §5, and asserts no `description`/`free_text`/`q1_text`/raw-prompt fields leaked. Existence-only checks are insufficient. Opt-out (`telemetry: off`) writes nothing.
 10. **Nonce concurrency gate**: two `/lp-scaffold-stack` invocations consuming the same `scaffold-decision.json` raced from separate processes (`multiprocessing.Process` × 2 with a barrier) result in exactly one success and one hard-reject (`reason: "nonce_seen"` OR `reason: "nonce_lock_contention"`). The flock acquisition + ledger append + fsync sequence MUST be atomic against the second invocation; test verifies via 100-iteration race loop.
 11. **Partial-scaffold cleanup gate** **[v2.0 STRIP-BACK per §0: runtime enforcement (closed enum + denylist + idempotency contract + execute-time path re-validation + sha256 self-hash + `.recovery.lock` + at-most-one-rerun + closed `command` set + `forensic_writer.write_recovery_partial()` indirection) is DEFERRED to v2.2 per BL-231+BL-223. v2.0 SHIPS: writer emits the structured `recovery_commands` array as forward-compat hint; v2.0 readers (humans) consume the prose `recommended_recovery_action` + `see_recovery_doc` URL; the gate test verifies array SHAPE only, not runtime enforcement. The Layer 5 contract prose below is preserved as audit trail; v2.0 implementers read only the SHAPE requirements.]** (Layer 2 P1-4 + Layer 3 architecture P2-3 renamed from "Partial-failure rollback gate" — Layer 3 architecture P2-3 reserved "rollback" terminology for §7's release-level meaning; this gate verifies NO auto-rollback at runtime): if `/lp-scaffold-stack` materializes layer 0 successfully but layer 1 fails (simulated by injecting a `safe_run` error on the second `npm create` call), the pipeline exits non-zero, the nonce is NOT recorded as consumed (per HANDSHAKE §4 rule 10 — append happens AFTER successful receipt fsync), so re-run with the same `scaffold-decision.json` succeeds after the underlying cause is fixed, materialized layer 0's filesystem state REMAINS (no auto-cleanup; user-driven), and `.launchpad/scaffold-failed-<ts>.json` records the partial state with this exact shape (Layer 3 security-lens P1-S4 + architecture P2-2 + deployment P2-E split into structured + prose; eliminates `xargs rm` shell-injection vector):
@@ -714,10 +707,12 @@ Glob in `--refresh <path>`, `--refresh-paths` comma-sep variant, and `--prune-ba
 Before any write fires, the brownfield path surfaces:
 
 ```
-LaunchPad will create N files in your project, including 7 executable
-bash scripts that run on git commit. Files: [list].
+LaunchPad will create N files in your project, including E executable
+scripts (marked * in the list). Files: [list].
 Proceed? [Y/n]
 ```
+
+N and E are counted from the files the run will create, never fixed: E is the number of those files whose `INFRASTRUCTURE_FILES` row has an executable mode (`commands/lp-define.md` carries the same text).
 
 Default Y so the happy path is single-keystroke. CI / scripted contexts must pass `--accept-bootstrap` to satisfy the gate without a TTY. Refusal leaves the project unmodified and records an INFO log; re-running `/lp-define` retries the prompt.
 

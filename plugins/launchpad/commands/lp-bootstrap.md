@@ -158,10 +158,15 @@ sentinel snapshot).
 prompt before any write fires:
 
 ```
-LaunchPad will create N files in your project, including 7 executable
-bash scripts that run on git commit. Files: [list].
+LaunchPad will create N files in your project, including E executable
+scripts (marked * in the list). Files: [list].
 Proceed? [Y/n]
 ```
+
+Count N and E from the files this run will create, never from a fixed
+number: E is the number of those files whose row in `INFRASTRUCTURE_FILES`
+(`scripts/lp_bootstrap/__init__.py`) has an executable mode, such as the
+compound loop scripts and the git hook helpers that lefthook runs on commit.
 
 Default Y. CI / scripted contexts must pass `--accept-bootstrap` to
 satisfy the consent gate non-interactively.

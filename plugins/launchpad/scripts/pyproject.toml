@@ -16,8 +16,8 @@
 target-version = "py311"
 # Required because lefthook pipes explicit file paths (CI passes a
 # directory). Without it, extend-exclude is ignored for those paths and a
-# contributor editing plugin_stack_adapters/tests/ gets pre-commit failures
-# on rules CI never enforces.
+# contributor editing an excluded path gets pre-commit failures on rules CI
+# never enforces.
 force-exclude = true
 # `src` is deliberately UNSET. Ruff anchors first-party import detection at
 # the project root, which is this file's directory when ruff discovers the
@@ -29,8 +29,9 @@ force-exclude = true
 # either one is safe to run. Do not reintroduce `src`: any name absent from
 # that list would fall back to the same cwd-dependent inference.
 # Paths are relative to this pyproject.toml's directory
-# (= plugins/launchpad/scripts/). `tests/` excluded per R1-T1-2 — those carry
-# 200+ deferred ruff violations; v2.1.x BL: tests-dir ruff baseline.
+# (= plugins/launchpad/scripts/). The test suites moved to
+# plugins/launchpad-tests/, outside this tree, so the `tests` entry below is
+# inert and kept as a guard; those suites carry 200+ deferred ruff violations.
 extend-exclude = [
     "_vendor",
     "plugin_stack_adapters/_vendor",
@@ -141,7 +142,8 @@ ignore = [
 # Membership criterion: importable by this top-level name from linted code.
 # NOT "is it lint-excluded", which is an orthogonal axis. `_vendor` and `tests`
 # are out because no linted module imports them by top-level name.
-# Enforced against the filesystem by tests/test_lint_invocation_parity.py.
+# Enforced against the filesystem by
+# plugins/launchpad-tests/core/test_lint_invocation_parity.py.
 known-first-party = [
     "atomic_io",
     "cwd_state",

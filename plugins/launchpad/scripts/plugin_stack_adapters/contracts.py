@@ -2,7 +2,7 @@
 
 Every concrete adapter (ts_monorepo, python_django, go_cli, generic) returns
 TypedDicts defined here. The composer (polyglot.py) merges adapter outputs
-against these same contracts. Unit tests in plugins/launchpad/scripts/tests/ validate every
+against these same contracts. Unit tests in plugins/launchpad-tests/ validate every
 adapter output against the contracts before the Jinja2 generator consumes it.
 
 Without these contracts, adapters drift and StrictUndefined only catches the
@@ -24,7 +24,7 @@ adapters that have no upstream (e.g., `ts_monorepo`).
 `_UPSTREAM_SHA` constants for adapter wrap-and-overlay live in
 `plugin_stack_adapters/pin_registry.py`. Adapters import via
 `pin_registry.get_pin(adapter_id, sub_template_id)` only; per-adapter SHA
-constants are forbidden (enforced by `tests/test_no_floating_tag_pins.py`).
+constants are forbidden (enforced by `plugins/launchpad-tests/core/test_no_floating_tag_pins.py`).
 """
 
 from __future__ import annotations
@@ -82,7 +82,7 @@ StackIdActive = Literal[
 # answers "does X have an active Adapter Protocol implementation in v2.1?".
 # The type-system surfaces are orthogonal in v2.1; v2.2 BL `StackId`
 # narrowing folds catalog membership into the union and resolves the overlap.
-# See Phase 7 plan §3.3 + tests/test_stack_coupling_refactors.py for the
+# See Phase 7 plan §3.3 + plugins/launchpad-tests/core/test_stack_coupling_refactors.py for the
 # guard against accidental drift.
 StackIdV22Candidate = Literal[
     "python_django",
